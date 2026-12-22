@@ -97,6 +97,44 @@ class TunnelStream extends EventEmitter {
   }
 }
 
+class UdpSession extends EventEmitter {
+  constructor(client, id) {
+    super();
+    this.client = client;
+    this.id = id;
+    this.closed = false;
+  }
+
+  send(host, port, data) {
+    if (this.closed) return;
+    let payload;
+    try {
+      payload = proto.encodeDatagram(host, port, data);
+    } catch (e) {
+      return;
+    }
+    this.client._sendMsg(proto.MSG.DGRAM, this.id, payload);
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.client._sendMsg(proto.MSG.CLOSE, this.id, proto.EMPTY);
+    this.client.udpSessions.delete(this.id);
+  }
+
+  _onData(host, port, data) {
+    if (!this.closed) this.emit('data', host, port, data);
+  }
+
+  _onClose() {
+    if (this.closed) return;
+    this.closed = true;
+    this.client.udpSessions.delete(this.id);
+    this.emit('close');
+  }
+}
+
 class TunnelClient extends EventEmitter {
   constructor(options = {}) {
     super();
@@ -117,6 +155,7 @@ class TunnelClient extends EventEmitter {
     this.ws = null;
     this.state = 'idle'; // idle | connecting | handshaking | ready | closed
     this.streams = new Map();
+    this.udpSessions = new Map();
     this.nextStreamId = 1;
     this.sendKey = null;
     this.recvKey = null;
@@ -146,6 +185,7 @@ class TunnelClient extends EventEmitter {
     this.ws = null;
     if (ws) { try { ws.close(); } catch (e) {} }
     this._failAllStreams(new Error('client stopped'));
+    this._failAllUdp();
     this._setState('closed');
   }
 
@@ -222,6 +262,7 @@ class TunnelClient extends EventEmitter {
       this._handshake = null;
       if (hs && hs.step !== 'ready') this.emit('error', new Error('handshake failed or connection closed'));
       this._failAllStreams(new Error('connection to tunnel server lost'));
+      this._failAllUdp();
       if (!this._stopped && this.reconnect) this._scheduleReconnect();
       else if (this._stopped) this._setState('closed');
       else this._setState('idle');
@@ -279,8 +320,24 @@ class TunnelClient extends EventEmitter {
   }
 
   _onTunnelMsg({ type, streamId, payload }) {
+    if (type === proto.MSG.DGRAM) {
+      const u = this.udpSessions.get(streamId);
+      if (u) {
+        try {
+          const d = proto.decodeDatagram(payload);
+          u._onData(d.host, d.port, d.data);
+        } catch (e) {}
+      }
+      return;
+    }
     const s = this.streams.get(streamId);
-    if (!s) return; // late frame for a closed/unknown stream
+    if (!s) {
+      if (type === proto.MSG.CLOSE) {
+        const u = this.udpSessions.get(streamId);
+        if (u) u._onClose();
+      }
+      return;
+    }
     switch (type) {
       case proto.MSG.OPEN_OK:
         s._openOk();
@@ -313,7 +370,7 @@ class TunnelClient extends EventEmitter {
     }
     let id = this.nextStreamId;
     let guard = 0;
-    while (this.streams.has(id) && guard++ < 65536) id = (id + 2) >>> 0;
+    while ((this.streams.has(id) || this.udpSessions.has(id)) && guard++ < 65536) id = (id + 2) >>> 0;
     if (id === 0) id = 1;
     this.nextStreamId = ((id + 2) >>> 0) || 1;
 
@@ -337,6 +394,20 @@ class TunnelClient extends EventEmitter {
     });
   }
 
+  openUdp() {
+    if (this.state !== 'ready') {
+      throw Object.assign(new Error('tunnel not connected'), { tunnelCode: proto.ERR.GENERAL });
+    }
+    let id = this.nextStreamId;
+    let guard = 0;
+    while ((this.streams.has(id) || this.udpSessions.has(id)) && guard++ < 65536) id = (id + 2) >>> 0;
+    if (id === 0) id = 1;
+    this.nextStreamId = ((id + 2) >>> 0) || 1;
+    const session = new UdpSession(this, id);
+    this.udpSessions.set(id, session);
+    return session;
+  }
+
   _sendMsg(type, streamId, payload) {
     if (!this.ws || this.ws.readyState !== WS_OPEN || !this.sendKey) return;
     const frame = proto.seal(this.sendKey, this.sendSeq, proto.encodeMsg(type, streamId, payload));
@@ -355,6 +426,16 @@ class TunnelClient extends EventEmitter {
       }
     }
     this.streams.clear();
+  }
+
+  _failAllUdp() {
+    for (const u of Array.from(this.udpSessions.values())) {
+      if (!u.closed) {
+        u.closed = true;
+        u.emit('close');
+      }
+    }
+    this.udpSessions.clear();
   }
 
   _startPing() {
@@ -387,4 +468,4 @@ class TunnelClient extends EventEmitter {
   }
 }
 
-module.exports = { TunnelClient, TunnelStream };
+module.exports = { TunnelClient, TunnelStream, UdpSession };

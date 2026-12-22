@@ -38,6 +38,73 @@ function formatIPv6(b) {
   return groups.join(':');
 }
 
+function parseIPv6Groups(host) {
+  const idx = host.indexOf('::');
+  const left = idx >= 0 ? host.slice(0, idx) : host;
+  const right = idx >= 0 ? host.slice(idx + 2) : null;
+  const l = left ? left.split(':') : [];
+  const r = right !== null ? (right ? right.split(':') : []) : null;
+  const groups = r === null ? l : [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill('0'), ...r];
+  if (groups.length !== 8) return null;
+  const nums = [];
+  for (const g of groups) {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+    nums.push(parseInt(g, 16));
+  }
+  return nums;
+}
+
+/** RFC 1928 UDP reply header: RSV(2) FRAG(1) ATYP ADDR PORT + data */
+function udpReplyFrame(host, port, data) {
+  let addr;
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+    addr = Buffer.from([1, ...host.split('.').map((x) => Number(x) & 0xff)]);
+  } else if (host.includes(':')) {
+    const g = parseIPv6Groups(host);
+    if (!g) return null;
+    addr = Buffer.alloc(17);
+    addr[0] = 4;
+    for (let i = 0; i < 8; i++) addr.writeUInt16BE(g[i], 1 + i * 2);
+  } else {
+    const hb = Buffer.from(host, 'utf8');
+    if (hb.length > 255) return null;
+    addr = Buffer.concat([Buffer.from([3, hb.length]), hb]);
+  }
+  const pb = Buffer.allocUnsafe(2);
+  pb.writeUInt16BE(port, 0);
+  return Buffer.concat([Buffer.from([0, 0, 0]), addr, pb, data]);
+}
+
+/** RFC 1928 UDP request header -> { host, port, data } or null */
+function parseUdpRequest(msg) {
+  if (msg.length < 4) return null;
+  if (msg[0] !== 0 || msg[1] !== 0 || msg[2] !== 0) return null; // fragmentation not supported
+  const atyp = msg[3];
+  let off = 4;
+  let host;
+  if (atyp === 1) {
+    if (msg.length < off + 4 + 2) return null;
+    host = `${msg[off]}.${msg[off + 1]}.${msg[off + 2]}.${msg[off + 3]}`;
+    off += 4;
+  } else if (atyp === 4) {
+    if (msg.length < off + 16 + 2) return null;
+    host = formatIPv6(msg.subarray(off, off + 16));
+    off += 16;
+  } else if (atyp === 3) {
+    const n = msg[off];
+    if (msg.length < off + 1 + n + 2) return null;
+    host = msg.subarray(off + 1, off + 1 + n).toString('utf8');
+    off += 1 + n;
+  } else {
+    return null;
+  }
+  const port = msg.readUInt16BE(off);
+  off += 2;
+  const data = msg.subarray(off);
+  if (!host || port < 1 || !data.length) return null;
+  return { host, port, data };
+}
+
 class Socks5Server {
   constructor({ client, host = '127.0.0.1', port = 1080, allowRemote = false, log = () => {} } = {}) {
     if (!client) throw new Error('Socks5Server: client is required');
@@ -148,6 +215,15 @@ class Socks5Server {
           const leftover = buf.subarray(total);
           buf = Buffer.alloc(0);
 
+          if (cmd === 3) {
+            // UDP ASSOCIATE (RFC 1928): relay datagrams through the tunnel.
+            socket.removeListener('data', onData);
+            stage = 'udp';
+            socket.on('data', () => {});
+            this.log('UDP ASSOCIATE');
+            this._startUdpAssociate(socket);
+            return;
+          }
           if (cmd !== 1) {
             reply(SOCKS.CMD_UNSUPPORTED);
             return socket.end();
@@ -166,6 +242,60 @@ class Socks5Server {
     };
 
     socket.on('data', onData);
+  }
+
+  _startUdpAssociate(control) {
+    const dgram = require('node:dgram');
+    let closed = false;
+    let relay = null;
+    let session = null;
+    let appAddr = null;
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      try { if (session) session.close(); } catch (e) {}
+      try { if (relay) relay.close(); } catch (e) {}
+      session = null;
+      relay = null;
+    };
+
+    control.on('close', cleanup);
+    control.on('end', cleanup);
+    control.on('error', cleanup);
+
+    relay = dgram.createSocket('udp4');
+    relay.on('error', cleanup);
+    relay.bind(0, '127.0.0.1', () => {
+      if (closed) return;
+      const port = relay.address().port;
+      try {
+        control.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, (port >> 8) & 0xff, port & 0xff]));
+      } catch (e) {}
+    });
+
+    relay.on('message', (msg, rinfo) => {
+      if (closed) return;
+      appAddr = rinfo;
+      const d = parseUdpRequest(msg);
+      if (!d) return;
+      if (!session) {
+        try {
+          session = this.client.openUdp();
+        } catch (e) {
+          return;
+        }
+        session.on('data', (host, port, data) => {
+          if (closed || !appAddr) return;
+          const frame = udpReplyFrame(host, port, data);
+          if (frame) {
+            try { relay.send(frame, appAddr.port, appAddr.address); } catch (e) {}
+          }
+        });
+        session.on('close', cleanup);
+      }
+      session.send(d.host, d.port, d.data);
+    });
   }
 
   _openTunnel(socket, host, port, leftover) {

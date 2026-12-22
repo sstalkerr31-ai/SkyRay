@@ -166,7 +166,7 @@ docs/                   PROTOCOL.md, DEPLOY.md
 
 - [ ] Шейпинг/паддинг под профиль игрового WebSocket-трафика
 - [ ] TUN-режим (системный VPN вместо SOCKS5)
-- [ ] SOCKS5 UDP ASSOCIATE
+- [x] SOCKS5 UDP ASSOCIATE (UDP через туннель, тип сообщения `DGRAM`; в Android-сборке пока только TCP)
 - [ ] Несколько PSK-пользователей и отзыв ключей
 - [ ] Опциональная forward secrecy в стиле Noise
 

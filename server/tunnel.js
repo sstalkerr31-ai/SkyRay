@@ -10,6 +10,7 @@
  */
 
 const net = require('node:net');
+const dgram = require('node:dgram');
 const crypto = require('node:crypto');
 const proto = require('../lib/protocol.js');
 
@@ -21,6 +22,8 @@ const DEFAULTS = {
   handshakeTimeoutMs: 5000,
   connectTimeoutMs: 10000,
   pingIntervalMs: 25000,
+  udpIdleMs: 60000,
+  maxUdp: 256,
   maxChunk: proto.MAX_DATA,
   highWater: 1024 * 1024, // pause reading from targets when ws send buffer grows past this
   lowWater: 256 * 1024,   // resume when it drains below this
@@ -47,6 +50,7 @@ class TunnelServer {
       remote: (req && req.socket && req.socket.remoteAddress) || '?',
       state: 'hello', // hello -> auth -> open -> closed
       streams: new Map(),
+      udp: new Map(),
       alive: true,
       pausedAll: false,
       transportPaused: 0,
@@ -132,9 +136,14 @@ class TunnelServer {
         if (s && s.opened && !s.closed && s.socket && !s.socket.destroyed) s.socket.end();
         return;
       }
+      case proto.MSG.DGRAM: return this._onDatagram(conn, streamId, payload);
       case proto.MSG.CLOSE: {
         const s = conn.streams.get(streamId);
-        if (s) this._closeStream(conn, s);
+        if (s) {
+          this._closeStream(conn, s);
+        } else {
+          this._closeUdp(conn, streamId);
+        }
         return;
       }
       default:
@@ -235,6 +244,54 @@ class TunnelServer {
     }
   }
 
+  _onDatagram(conn, sessionId, payload) {
+    let d;
+    try {
+      d = proto.decodeDatagram(payload);
+    } catch (e) {
+      return;
+    }
+    if (!d.data.length) return;
+    let u = conn.udp.get(sessionId);
+    if (!u) {
+      if (conn.udp.size >= this.opts.maxUdp) return;
+      let sock;
+      try {
+        sock = dgram.createSocket(net.isIP(d.host) === 6 ? 'udp6' : 'udp4');
+      } catch (e) {
+        return;
+      }
+      u = { sock, last: Date.now(), timer: null, closed: false };
+      conn.udp.set(sessionId, u);
+      sock.on('message', (msg, rinfo) => {
+        if (u.closed) return;
+        u.last = Date.now();
+        try {
+          this._sendMsg(conn, proto.MSG.DGRAM, sessionId, proto.encodeDatagram(rinfo.address, rinfo.port, msg));
+        } catch (e) {}
+      });
+      sock.on('error', () => this._closeUdp(conn, sessionId));
+      u.timer = setInterval(() => {
+        if (u.closed) return;
+        if (Date.now() - u.last > this.opts.udpIdleMs) this._closeUdp(conn, sessionId);
+      }, Math.max(5000, Math.floor(this.opts.udpIdleMs / 4)));
+      if (u.timer.unref) u.timer.unref();
+    }
+    u.last = Date.now();
+    try {
+      u.sock.send(d.data, d.port, d.host, () => {});
+    } catch (e) {}
+  }
+
+  _closeUdp(conn, sessionId) {
+    const u = conn.udp.get(sessionId);
+    if (!u) return;
+    u.closed = true;
+    if (u.timer) clearInterval(u.timer);
+    try { u.sock.close(); } catch (e) {}
+    conn.udp.delete(sessionId);
+  }
+
   _failStream(conn, stream, code, message) {
     if (stream.closed) return;
     stream.closed = true;
@@ -313,6 +370,12 @@ class TunnelServer {
       if (s.socket && !s.socket.destroyed) s.socket.destroy();
     }
     conn.streams.clear();
+    for (const u of conn.udp.values()) {
+      u.closed = true;
+      if (u.timer) clearInterval(u.timer);
+      try { u.sock.close(); } catch (e) {}
+    }
+    conn.udp.clear();
     this.connections.delete(conn);
   }
 }

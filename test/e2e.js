@@ -400,6 +400,62 @@ async function main() {
     console.log('PASS 11: connect-ip bypasses DNS for the server hostname');
   }
 
+  // 12) SOCKS5 UDP ASSOCIATE: datagram echo through the tunnel
+  {
+    const dgram = require('node:dgram');
+    const udpEcho = dgram.createSocket('udp4');
+    await new Promise((res) => udpEcho.bind(0, '127.0.0.1', res));
+    const echoUdpPort = udpEcho.address().port;
+    udpEcho.on('message', (msg, rinfo) => {
+      udpEcho.send(Buffer.concat([Buffer.from('echo:'), msg]), rinfo.port, rinfo.address);
+    });
+
+    const ctrl = net.connect(socksPort, '127.0.0.1');
+    await new Promise((res, rej) => { ctrl.once('connect', res); ctrl.once('error', rej); });
+    let cbuf = Buffer.alloc(0);
+    const want = (n) => new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('socks ctrl timeout')), 3000);
+      const onD = (d) => { cbuf = Buffer.concat([cbuf, d]); check(); };
+      const check = () => {
+        if (cbuf.length >= n) {
+          const out = cbuf.subarray(0, n);
+          cbuf = cbuf.subarray(n);
+          clearTimeout(t);
+          ctrl.removeListener('data', onD);
+          resolve(out);
+        }
+      };
+      ctrl.on('data', onD);
+      check();
+    });
+    ctrl.write(Buffer.from([5, 1, 0]));
+    let r = await want(2);
+    assert.deepEqual([...r], [5, 0], 'socks greeting');
+    ctrl.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0])); // UDP ASSOCIATE
+    r = await want(10);
+    assert.deepEqual([...r.subarray(0, 4)], [5, 0, 0, 1], 'UDP ASSOCIATE reply: ' + r.toString('hex'));
+    const relayPort = r.readUInt16BE(8);
+    assert.ok(relayPort > 0, 'relay port');
+
+    const app = dgram.createSocket('udp4');
+    await new Promise((res) => app.bind(0, '127.0.0.1', res));
+    const got = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('udp echo timeout')), 4000);
+      app.on('message', (msg) => { clearTimeout(t); resolve(msg); });
+    });
+    const payload = Buffer.from('hello-udp-' + Date.now());
+    const hdr = Buffer.from([0, 0, 0, 1, 127, 0, 0, 1, (echoUdpPort >> 8) & 0xff, echoUdpPort & 0xff]);
+    app.send(Buffer.concat([hdr, payload]), relayPort, '127.0.0.1');
+    const ans = await got;
+    assert.equal(ans[3], 1, 'reply atyp ipv4');
+    assert.equal(ans.readUInt16BE(8), echoUdpPort, 'reply source port');
+    assert.equal(ans.subarray(10).toString(), 'echo:' + payload.toString(), 'udp payload');
+    ctrl.destroy();
+    app.close();
+    udpEcho.close();
+    console.log('PASS 12: SOCKS5 UDP ASSOCIATE echo through tunnel');
+  }
+
   // ---------------- cleanup
   client.stop();
   await socks.close();

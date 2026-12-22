@@ -69,7 +69,8 @@ After `AUTH_OK` every WebSocket binary message is:
 | 3 | `OPEN_ERR` | `[code u8][message UTF-8, <=200 bytes]` |
 | 4 | `DATA`     | raw bytes, <= 32 KiB per frame |
 | 5 | `FIN`      | empty — half-close: sender will send no more data on this stream |
-| 6 | `CLOSE`    | empty — full close / abort |
+| 6 | `CLOSE`    | empty — full close / abort (also closes a UDP session id) |
+| 7 | `DGRAM`    | UDP datagram: `[hostLen u8][host UTF-8][port u16][data]`; same format in both directions. Client→server: send to target, server→client: datagram from sender address. Server keeps one UDP socket per `streamId` (60 s idle timeout). |
 
 Unknown types are ignored. `DATA` for an unknown or not-yet-open stream is ignored.
 A second `OPEN` with a stream id that already exists terminates the connection.

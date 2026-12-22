@@ -63,6 +63,25 @@ class TunnelPool extends EventEmitter {
     return best.openStream(host, port);
   }
 
+  openUdp() {
+    const ready = this.clients.filter((c) => c.state === 'ready');
+    if (!ready.length) {
+      throw Object.assign(new Error('tunnel not connected'), { tunnelCode: proto.ERR.GENERAL });
+    }
+    let best = null;
+    let bestLoad = Infinity;
+    for (let k = 0; k < ready.length; k++) {
+      const c = ready[(this._rr + k) % ready.length];
+      const load = c.streams.size + c.udpSessions.size;
+      if (load < bestLoad) {
+        best = c;
+        bestLoad = load;
+      }
+    }
+    this._rr = (this._rr + 1) % ready.length;
+    return best.openUdp();
+  }
+
   stop() {
     for (const c of this.clients) c.stop();
     this.clients = [];

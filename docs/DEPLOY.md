@@ -152,7 +152,17 @@ The tunnel can ride on the game server's own WebSocket endpoint `/account/ws`
 
 The upstream `that-sky-server-fixed` server is GPL-3.0, same as this project.
 
-## 7. Updating
+## 7. WSS when TCP 443 is busy
+
+If another service already owns 443 (for example Xray/3x-ui), terminate TLS on an alternative port
+with `deploy/nginx-skyray-altport.conf` (placeholders: `YOUR_DOMAIN`, port 8444). Get a trusted
+certificate with `certbot certonly --standalone -d YOUR_DOMAIN` (stop nginx briefly) or use a
+self-signed one and connect with `--insecure` / `"insecure": true` in the GUI config.
+
+For TUN mode and integration with common clients (sing-box, v2rayN, Clash, ...) see
+`integrations/sing-box/` and the README section "WSS (TLS) and TUN mode".
+
+## 8. Updating
 
 ```bash
 git pull

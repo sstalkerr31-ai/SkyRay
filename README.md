@@ -110,6 +110,15 @@ Then attach it in `src/requests/skyNetworkTcp.js` inside `init()` (only when
 
 If v2RayTun is running in TUN mode, disconnect it while testing: it captures all traffic and the SkyRay SOCKS5 stays out of the path.
 
+## WSS (TLS) and TUN mode
+
+**WSS.** The client speaks `wss://` out of the box: set `wss://HOST:PORT/account/ws` in the GUI; for a self-signed certificate add `"insecure": true` to `gui/skyray_gui_config.json` (CLI: `--insecure`). Trusted Let's Encrypt certificate: `deploy/nginx-skyray.conf` (443) or `deploy/nginx-skyray-altport.conf` (alternative port when 443 is already taken, e.g. by Xray/3x-ui).
+
+**TUN (all system traffic).** SkyRay exposes a plain local SOCKS5/HTTP proxy, so any standard TUN-capable client can use it as an outbound:
+
+- **sing-box**: `integrations/sing-box/config.json` — TUN inbound (`auto_route`) -> SOCKS outbound to `127.0.0.1:1080`, DNS through the tunnel (DoT 1.1.1.1). Put `sing-box.exe` (SagerNet/sing-box, windows-amd64) next to it and run `integrations/sing-box/Запустить TUN.bat` (asks for administrator rights). Start the SkyRay GUI first (green status).
+- **v2rayN / Nekoray / Clash (Mihomo) / Hiddify**: add a SOCKS5 server `127.0.0.1:1080` (no auth) and enable their TUN or system proxy. v2RayTun cannot add a local SOCKS server — switch between it and SkyRay instead.
+
 ## What it does and does not bypass
 
 - **Works against DPI blocking of VPN protocols**: the traffic on the wire is an

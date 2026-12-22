@@ -45,6 +45,7 @@ DEFAULTS = {
     "port": 1080,
     "conns": 2,
     "system_proxy": False,
+    "insecure": False,   # pass --insecure to the client (self-signed wss:// certificates)
 }
 
 # palette
@@ -228,11 +229,18 @@ class SkyRayApp:
             pass
         return cfg
 
-    def _save_cfg(self, server, psk, port, conns, system_proxy):
+    def _save_cfg(self, server, psk, port, conns, system_proxy, insecure=False):
         try:
             CONFIG_PATH.write_text(
                 json.dumps(
-                    {"server": server, "psk": psk, "port": port, "conns": conns, "system_proxy": system_proxy},
+                    {
+                        "server": server,
+                        "psk": psk,
+                        "port": port,
+                        "conns": conns,
+                        "system_proxy": system_proxy,
+                        "insecure": bool(insecure),
+                    },
                     ensure_ascii=False,
                     indent=2,
                 )
@@ -588,7 +596,8 @@ class SkyRayApp:
             messagebox.showerror("SkyRay", f"Не найден {CLI_JS}")
             return
 
-        self._save_cfg(server, psk, port, conns, bool(self.var_sysproxy.get()))
+        insecure = bool(self.cfg.get("insecure", False))
+        self._save_cfg(server, psk, port, conns, bool(self.var_sysproxy.get()), insecure)
         args = [
             node,
             str(CLI_JS),
@@ -601,6 +610,8 @@ class SkyRayApp:
             "--conns",
             str(conns),
         ]
+        if insecure:
+            args.append("--insecure")
         try:
             self.proc = subprocess.Popen(
                 args,
@@ -691,6 +702,7 @@ class SkyRayApp:
                 self._port(),
                 int(str(self.var_conns.get()).strip() or "1"),
                 bool(self.var_sysproxy.get()),
+                bool(self.cfg.get("insecure", False)),
             )
         except Exception:
             pass

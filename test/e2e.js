@@ -371,6 +371,35 @@ async function main() {
     console.log('PASS 10: plain HTTP proxy request on the same port');
   }
 
+  // 11) connect-ip: the server hostname is unresolvable, the client dials the given IP
+  {
+    const c = new TunnelClient({
+      url: `ws://skyray-no-such-host.invalid:${serverPort}${WS_PATH}`,
+      psk: PSK,
+      connectIp: '127.0.0.1',
+      reconnect: false,
+      pingIntervalMs: 2000,
+    });
+    c.on('error', () => {});
+    const ready = new Promise((resolve) => c.on('state', (s) => { if (s === 'ready') resolve(); }));
+    c.start();
+    await Promise.race([
+      ready,
+      sleep(3000).then(() => { throw new Error('connect-ip client did not become ready'); }),
+    ]);
+    const s2 = new Socks5Server({ client: c, host: '127.0.0.1', port: 0 });
+    const port2 = (await s2.listen()).port;
+    const x = await socksConnect(port2, '127.0.0.1', httpPort);
+    assert.equal(x.rep, 0, 'connect-ip stream open failed');
+    const rxP = readAll(x.socket);
+    x.socket.write('GET /via-connect-ip HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n');
+    const rx = (await rxP).toString('utf8');
+    assert.ok(rx.includes('OK /via-connect-ip'), 'unexpected body: ' + JSON.stringify(rx.slice(-60)));
+    c.stop();
+    await s2.close();
+    console.log('PASS 11: connect-ip bypasses DNS for the server hostname');
+  }
+
   // ---------------- cleanup
   client.stop();
   await socks.close();

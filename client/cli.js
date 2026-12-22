@@ -19,7 +19,9 @@ Options:
   --psk SECRET   Pre-shared key ("hex:..." / "base64:..." supported). Env: SKYRAY_PSK
   --listen ADDR  Local SOCKS5 + HTTP proxy listen address (same port, auto-detected). Default: 127.0.0.1:1080
   --conns N      Parallel WebSocket sessions (1-8). Default: 1
-  --config FILE  JSON config file: { "server": "...", "psk": "...", "listen": "127.0.0.1:1080", "conns": 1, "insecure": false }
+  --connect-ip IP  Dial this IP instead of resolving the --server hostname (TLS SNI and
+                   certificate checks still use the hostname, like curl --resolve).
+  --config FILE  JSON config file: { "server", "psk", "listen", "conns", "insecure", "connect_ip" }
   --insecure     Do not verify TLS certificates (self-signed wss://).
   --gen-psk      Print a fresh random PSK (hex) and exit.
   --version      Print version and exit.
@@ -72,13 +74,14 @@ async function main() {
   }
   const insecure = !!args.insecure || !!cfg.insecure;
   const conns = parseInt(args.conns || cfg.conns || '1', 10) || 1;
+  const connectIp = args['connect-ip'] || cfg.connect_ip || '';
 
   const listenRaw = args.listen || cfg.listen || '127.0.0.1:1080';
   const idx = listenRaw.lastIndexOf(':');
   const listenHost = idx > 0 ? listenRaw.slice(0, idx) : '127.0.0.1';
   const listenPort = parseInt(idx > 0 ? listenRaw.slice(idx + 1) : listenRaw, 10) || 1080;
 
-  const pool = new TunnelPool({ url: server, psk, insecure, conns });
+  const pool = new TunnelPool({ url: server, psk, insecure, conns, connectIp });
   pool.on('state', (s) => console.log(`[tunnel] ${s}`));
   pool.on('conn-state', (i, s) => console.log(`[tunnel] conn#${i + 1} ${s}`));
   pool.on('conn-error', (i, e) => console.log(`[tunnel] conn#${i + 1} error: ${e.message}`));

@@ -46,6 +46,7 @@ DEFAULTS = {
     "conns": 2,
     "system_proxy": False,
     "insecure": False,   # pass --insecure to the client (self-signed wss:// certificates)
+    "connect_ip": "",    # dial this IP instead of resolving the server hostname (no DNS needed)
 }
 
 # palette
@@ -229,7 +230,7 @@ class SkyRayApp:
             pass
         return cfg
 
-    def _save_cfg(self, server, psk, port, conns, system_proxy, insecure=False):
+    def _save_cfg(self, server, psk, port, conns, system_proxy, insecure=False, connect_ip=""):
         try:
             CONFIG_PATH.write_text(
                 json.dumps(
@@ -240,6 +241,7 @@ class SkyRayApp:
                         "conns": conns,
                         "system_proxy": system_proxy,
                         "insecure": bool(insecure),
+                        "connect_ip": connect_ip,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -311,6 +313,7 @@ class SkyRayApp:
         self.var_conns = tk.StringVar(value=str(self.cfg["conns"]))
         self.var_sysproxy = tk.BooleanVar(value=bool(self.cfg["system_proxy"]))
         self.var_showpsk = tk.BooleanVar(value=False)
+        self.var_connectip = tk.StringVar(value=str(self.cfg.get("connect_ip", "")))
 
         form = tk.Frame(root, bg=BG)
         form.pack(fill="x", padx=16)
@@ -341,6 +344,14 @@ class SkyRayApp:
             highlightthickness=0,
             font=("Segoe UI", 9),
         ).grid(row=0, column=1, padx=(8, 0))
+        r += 1
+
+        self._label(form, "IP сервера (опц.)").grid(row=r, column=0, sticky="w", pady=4, padx=(0, 10))
+        iprow = tk.Frame(form, bg=BG)
+        iprow.grid(row=r, column=1, sticky="w", pady=4)
+        self.e_ip = self._entry(iprow, self.var_connectip, width=18)
+        self.e_ip.pack(side="left")
+        self._label(iprow, "  напрямую на IP, без DNS (нужно при включённом TUN)").pack(side="left")
         r += 1
 
         opts = tk.Frame(form, bg=BG)
@@ -378,7 +389,7 @@ class SkyRayApp:
             font=("Segoe UI", 9),
         ).pack(side="left")
 
-        for w in (self.e_server, self.e_psk, self.e_port):
+        for w in (self.e_server, self.e_psk, self.e_port, self.e_ip):
             w.bind("<Return>", lambda _e: self.start())
 
         btns = tk.Frame(root, bg=BG)
@@ -423,8 +434,27 @@ class SkyRayApp:
             anchor="w",
         ).pack(fill="x", padx=16)
 
+        loghdr = tk.Frame(root, bg=BG)
+        loghdr.pack(fill="x", padx=16, pady=(6, 0))
+        self._label(loghdr, "Журнал").pack(side="left")
+        tk.Button(
+            loghdr,
+            text="Копировать лог",
+            command=self.copy_log,
+            bg="#2a2f3a",
+            fg=FG,
+            activebackground="#3a4150",
+            activeforeground=FG,
+            relief="flat",
+            bd=0,
+            padx=10,
+            pady=3,
+            font=("Segoe UI", 9),
+            cursor="hand2",
+        ).pack(side="right")
+
         logf = tk.Frame(root, bg=FIELD)
-        logf.pack(fill="both", expand=True, padx=16, pady=(8, 14))
+        logf.pack(fill="both", expand=True, padx=16, pady=(4, 14))
         self.txt = tk.Text(
             logf,
             bg=FIELD,
@@ -437,6 +467,7 @@ class SkyRayApp:
             padx=8,
             pady=6,
         )
+        self.txt.bind("<Control-c>", lambda _e: self.copy_log())
         sb = tk.Scrollbar(logf, command=self.txt.yview)
         self.txt.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -444,6 +475,16 @@ class SkyRayApp:
 
     def _toggle_psk(self):
         self.e_psk.configure(show="" if self.var_showpsk.get() else "•")
+
+    def copy_log(self):
+        try:
+            text = self.txt.get("1.0", "end").strip()
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.root.update_idletasks()
+            self._append_log(f"[{time.strftime('%H:%M:%S')}] Журнал скопирован в буфер обмена")
+        except Exception as e:
+            self._append_log(f"[{time.strftime('%H:%M:%S')}] Не удалось скопировать: {e}")
 
     # ---- helpers
     def _port(self):
@@ -597,7 +638,8 @@ class SkyRayApp:
             return
 
         insecure = bool(self.cfg.get("insecure", False))
-        self._save_cfg(server, psk, port, conns, bool(self.var_sysproxy.get()), insecure)
+        connect_ip = self.var_connectip.get().strip()
+        self._save_cfg(server, psk, port, conns, bool(self.var_sysproxy.get()), insecure, connect_ip)
         args = [
             node,
             str(CLI_JS),
@@ -612,6 +654,8 @@ class SkyRayApp:
         ]
         if insecure:
             args.append("--insecure")
+        if connect_ip:
+            args += ["--connect-ip", connect_ip]
         try:
             self.proc = subprocess.Popen(
                 args,
@@ -703,6 +747,7 @@ class SkyRayApp:
                 int(str(self.var_conns.get()).strip() or "1"),
                 bool(self.var_sysproxy.get()),
                 bool(self.cfg.get("insecure", False)),
+                self.var_connectip.get().strip(),
             )
         except Exception:
             pass

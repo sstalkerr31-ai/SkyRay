@@ -6,6 +6,7 @@
  */
 
 const crypto = require('node:crypto');
+const net = require('node:net');
 const EventEmitter = require('node:events');
 const WebSocket = require('ws');
 const proto = require('../lib/protocol.js');
@@ -104,6 +105,9 @@ class TunnelClient extends EventEmitter {
     this.psk = proto.parsePsk(options.psk);
     this.insecure = !!options.insecure;
     this.headers = options.headers || {};
+    // connectIp: dial this IP instead of resolving the URL hostname. TLS SNI and
+    // certificate verification still use the hostname (like curl --resolve).
+    this.connectIp = options.connectIp || '';
     this.pingIntervalMs = options.pingIntervalMs || 25000;
     this.reconnect = options.reconnect !== false;
     this.reconnectMinMs = options.reconnectMinMs || 500;
@@ -157,12 +161,22 @@ class TunnelClient extends EventEmitter {
     this._handshake = { step: 'challenge' };
     let ws;
     try {
-      ws = new WebSocket(this.url, {
+      const wsOpts = {
         rejectUnauthorized: !this.insecure,
         perMessageDeflate: false,
         handshakeTimeout: 10000,
         headers: Object.assign({ 'User-Agent': 'SkyRay/0.1' }, this.headers),
-      });
+      };
+      if (this.connectIp) {
+        const ip = this.connectIp;
+        const fam = net.isIP(ip) || 4;
+        wsOpts.lookup = (hostname, opts, cb) => {
+          if (typeof opts === 'function') { cb = opts; opts = {}; }
+          if (opts && opts.all) process.nextTick(cb, null, [{ address: ip, family: fam }]);
+          else process.nextTick(cb, null, ip, fam);
+        };
+      }
+      ws = new WebSocket(this.url, wsOpts);
     } catch (e) {
       this.emit('error', e);
       this._scheduleReconnect();

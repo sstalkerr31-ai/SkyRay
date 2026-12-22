@@ -75,6 +75,7 @@ node client/cli.js --config client-config.json
 | `--psk SECRET` | env `SKYRAY_PSK` | pre-shared key (`hex:...`, `base64:...` or raw) |
 | `--listen ADDR` | `127.0.0.1:1080` | local SOCKS5 + HTTP proxy listen address (one port, auto-detected) |
 | `--conns N` | `1` | parallel WebSocket sessions (1–8) |
+| `--connect-ip IP` | — | dial this IP instead of resolving the `--server` hostname (TLS SNI / certificate checks still use the hostname; needed when DNS is unavailable, e.g. while TUN is up) |
 | `--config FILE` | — | JSON config file |
 | `--insecure` | off | skip TLS verification (self-signed test certs only) |
 | `--gen-psk` | — | print a fresh random PSK and exit |
@@ -103,7 +104,8 @@ Then attach it in `src/requests/skyNetworkTcp.js` inside `init()` (only when
 
 `Запустить SkyRay.bat` in the repository root (or `python gui\skyray_gui.py`) opens a small tkinter window with no extra dependencies:
 
-- server / PSK / SOCKS5 port / connection count fields (saved to `gui/skyray_gui_config.json`);
+- server / PSK / optional server IP / SOCKS5 port / connection count fields (saved to `gui/skyray_gui_config.json`; the IP field dials `wss://domain` without DNS, which matters while TUN is up);
+- "Copy log" button (and Ctrl+C) to grab the log for diagnostics;
 - Start / Stop, colored status and connection log;
 - "Check IP via tunnel" button (api.ipify.org through the local SOCKS5);
 - "Windows system proxy" checkbox: sets the HTTP proxy `127.0.0.1:PORT` in WinINET settings when connected (Chrome/Edge pick it up immediately; Chromium ignores `socks=` entries in the registry proxy string, so the same local port also speaks HTTP proxy) and restores the previous values on Stop or window close.

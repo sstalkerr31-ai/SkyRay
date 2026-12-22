@@ -150,7 +150,8 @@ The tunnel can ride on the game server's own WebSocket endpoint `/account/ws`
 4. `sky-server-panel`: put `"skyray_psk": "hex:..."` into `config.json` — the panel
    passes it as `SKYRAY_PSK` and includes it in the `.env` export.
 
-The upstream `that-sky-server-fixed` server is GPL-3.0, same as this project.
+The upstream `that-sky-server-fixed` server is GPL-3.0. SkyRay is MIT-licensed; MIT code can be
+combined with GPL-3.0 code (the combined work is then distributed under GPL-3.0).
 
 ## 7. WSS when TCP 443 is busy
 

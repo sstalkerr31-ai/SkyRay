@@ -31,5 +31,5 @@
   "dependencies": {
     "ws": "^8.21.3"
   },
-  "license": "GPL-3.0"
+  "license": "MIT"
 }

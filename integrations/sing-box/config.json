@@ -1,8 +1,15 @@
 {
-  "log": { "level": "warn" },
+  "log": {
+    "level": "warn"
+  },
   "dns": {
     "servers": [
-      { "type": "tls", "tag": "remote-dns", "server": "1.1.1.1", "detour": "skyray" }
+      {
+        "type": "tls",
+        "tag": "remote-dns",
+        "server": "1.1.1.1",
+        "detour": "skyray"
+      }
     ]
   },
   "inbounds": [
@@ -10,17 +17,37 @@
       "type": "tun",
       "tag": "tun-in",
       "interface_name": "SkyRay",
-      "address": ["172.19.0.1/30"],
+      "address": [
+        "172.19.0.1/30"
+      ],
       "auto_route": true,
       "strict_route": true,
       "stack": "system"
     }
   ],
   "outbounds": [
-    { "type": "socks", "tag": "skyray", "server": "127.0.0.1", "server_port": 1080, "version": "5" }
+    {
+      "type": "socks",
+      "tag": "skyray",
+      "server": "127.0.0.1",
+      "server_port": 1080,
+      "version": "5"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
   ],
   "route": {
     "auto_detect_interface": true,
+    "rules": [
+      {
+        "ip_cidr": [
+          "203.0.113.10/32"
+        ],
+        "outbound": "direct"
+      }
+    ],
     "final": "skyray",
     "default_domain_resolver": "remote-dns"
   }

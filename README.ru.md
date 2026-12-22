@@ -112,11 +112,11 @@ sed "s#require('../lib/protocol.js')#require('./protocol.js')#" \
 
 ## WSS (TLS) и TUN-режим
 
-**WSS.** Клиент умеет `wss://` из коробки: в GUI укажи `wss://HOST:PORT/account/ws`; для самоподписанного сертификата добавь в `gui/skyray_gui_config.json` `"insecure": true` (у CLI — флаг `--insecure`). Доверенный сертификат Let's Encrypt: `deploy/nginx-skyray.conf` (443) или `deploy/nginx-skyray-altport.conf` (другой порт, если 443 занят, например Xray/3x-ui).
+**WSS.** Клиент умеет `wss://` из коробки: в GUI укажи `wss://HOST:PORT/account/ws`; для самоподписанного сертификата добавь в `gui/skyray_gui_config.json` `"insecure": true` (у CLI — флаг `--insecure`). Доверенный сертификат Let's Encrypt: `deploy/nginx-skyray.conf` (443) или `deploy/nginx-skyray-altport.conf` (другой порт, если 443 занят, например Xray/3x-ui). Если своего домена нет, подойдёт `<IP>.sslip.io` (резолвится в твой IP): `certbot certonly --standalone -d <IP>.sslip.io --pre-hook "systemctl stop nginx" --post-hook "systemctl start nginx"` — хуки нужны, чтобы автопродление освобождало порт 80.
 
 **TUN (весь трафик системы).** SkyRay отдаёт обычный локальный SOCKS5/HTTP-прокси, поэтому его понимает любой стандартный клиент с TUN:
 
-- **sing-box**: `integrations/sing-box/config.json` — TUN-inbound (`auto_route`) → SOCKS-outbound на `127.0.0.1:1080`, DNS через туннель (DoT 1.1.1.1). Положи `sing-box.exe` (SagerNet/sing-box, windows-amd64) рядом и запусти `integrations/sing-box/Запустить TUN.bat` (запросит права администратора). Сначала должен быть запущен SkyRay GUI (зелёный статус).
+- **sing-box**: `integrations/sing-box/config.json` — TUN-inbound (`auto_route`) → SOCKS-outbound на `127.0.0.1:1080`, DNS через туннель (DoT 1.1.1.1); трафик на IP твоего сервера (`ip_cidr`) идёт напрямую, чтобы не было петли. Если сменишь сервер — поправь IP в `route.rules`. Положи `sing-box.exe` (SagerNet/sing-box, windows-amd64) рядом и запусти `integrations/sing-box/Запустить TUN.bat` (запросит права администратора). Сначала должен быть запущен SkyRay GUI (зелёный статус).
 - **v2rayN / Nekoray / Clash (Mihomo) / Hiddify**: добавь сервер типа SOCKS5 `127.0.0.1:1080` без логина и пароля, включи их TUN или системный прокси. v2RayTun локальный SOCKS-сервер добавлять не умеет — там просто переключайся между ним и SkyRay.
 
 ## Что обходит, а что нет

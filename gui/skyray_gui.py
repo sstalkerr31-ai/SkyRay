@@ -40,7 +40,7 @@ CLI_JS = ROOT / "client" / "cli.js"
 CONFIG_PATH = Path(__file__).resolve().parent / "skyray_gui_config.json"
 
 DEFAULTS = {
-    "server": "ws://203.0.113.10/account/ws",
+    "server": "wss://sky.example.com:8444/account/ws",
     "psk": "",
     "port": 1080,
     "conns": 2,

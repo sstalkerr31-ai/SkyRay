@@ -38,7 +38,7 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
     private static final int RED = Color.parseColor("#ff5d5d");
 
     private static final String DEF_SERVER = "wss://sky.example.com:8444/account/ws";
-    private static final String DEF_IP = "203.0.113.10";
+    private static final String DEF_IP = "";
     private static final String DEF_PORT = "1080";
 
     private EditText eServer, eIp, ePsk, ePort;
@@ -150,7 +150,7 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
         box.addView(eServer);
 
         box.addView(makeLabel("IP сервера (опц.) — коннект на IP без DNS, сертификат проверяется по имени"));
-        eIp = makeEdit(DEF_IP, DEF_IP, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 13);
+        eIp = makeEdit(DEF_IP, "например 203.0.113.10", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 13);
         box.addView(eIp);
 
         box.addView(makeLabel("PSK (ключ)"));

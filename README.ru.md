@@ -121,6 +121,10 @@ sed "s#require('../lib/protocol.js')#require('./protocol.js')#" \
 - **sing-box**: `integrations/sing-box/config.json` — TUN-inbound (`auto_route`) → SOCKS-outbound на `127.0.0.1:1080`, DNS через туннель (DoT 1.1.1.1); трафик на IP твоего сервера (`ip_cidr`) идёт напрямую, чтобы не было петли. Если сменишь сервер — поправь IP в `route.rules`. Положи `sing-box.exe` (SagerNet/sing-box, windows-amd64) рядом и запусти `integrations/sing-box/Запустить TUN.bat` (запросит права администратора). Сначала должен быть запущен SkyRay GUI (зелёный статус).
 - **v2rayN / Nekoray / Clash (Mihomo) / Hiddify**: добавь сервер типа SOCKS5 `127.0.0.1:1080` без логина и пароля, включи их TUN или системный прокси. v2RayTun локальный SOCKS-сервер добавлять не умеет — там просто переключайся между ним и SkyRay.
 
+## Android-приложение
+
+`android/SkyRay-1.0-debug.apk` — тестовое приложение (нативное, Java без зависимостей): свой TLS-WebSocket клиент, протокол SkyRay, локальный SOCKS5 + HTTP CONNECT на `127.0.0.1:1080`, UI с полями «Сервер / IP / PSK / порт», логом и кнопкой копирования. Подробности и инструкция: `android/README.md`. Системный VPN на Android — через приложение sing-box с тем же конфигом TUN→SOCKS `127.0.0.1:1080`.
+
 ## Что обходит, а что нет
 
 - **Работает против DPI-блокировки VPN-протоколов**: в сети это обычная

@@ -11,3 +11,8 @@ gui/skyray_gui_config.json
 integrations/sing-box/*.exe
 integrations/sing-box/*.zip
 integrations/sing-box/LICENSE
+android/SkyRayApp/.gradle/
+android/SkyRayApp/build/
+android/SkyRayApp/app/build/
+android/SkyRayApp/local.properties
+android/*.apk

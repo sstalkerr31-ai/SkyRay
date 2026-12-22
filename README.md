@@ -121,6 +121,10 @@ If v2RayTun is running in TUN mode, disconnect it while testing: it captures all
 - **sing-box**: `integrations/sing-box/config.json` — TUN inbound (`auto_route`) -> SOCKS outbound to `127.0.0.1:1080`, DNS through the tunnel (DoT 1.1.1.1); traffic to your server IP (`ip_cidr`) goes direct to avoid a routing loop. If you change the server, update the IP in `route.rules`. Put `sing-box.exe` (SagerNet/sing-box, windows-amd64) next to it and run `integrations/sing-box/Запустить TUN.bat` (asks for administrator rights). Start the SkyRay GUI first (green status).
 - **v2rayN / Nekoray / Clash (Mihomo) / Hiddify**: add a SOCKS5 server `127.0.0.1:1080` (no auth) and enable their TUN or system proxy. v2RayTun cannot add a local SOCKS server — switch between it and SkyRay instead.
 
+## Android app
+
+`android/SkyRay-1.0-debug.apk` — test build (native Java, no dependencies): its own TLS WebSocket client, the SkyRay protocol and a local SOCKS5 + HTTP CONNECT proxy on `127.0.0.1:1080`, with a small UI (server / IP / PSK / port, log, copy-log). Details: `android/README.md`. For system-wide VPN on Android use the sing-box app with the same TUN->SOCKS `127.0.0.1:1080` config.
+
 ## What it does and does not bypass
 
 - **Works against DPI blocking of VPN protocols**: the traffic on the wire is an

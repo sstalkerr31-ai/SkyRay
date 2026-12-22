@@ -99,6 +99,17 @@ Then attach it in `src/requests/skyNetworkTcp.js` inside `init()` (only when
 `sky-server-panel` set `"skyray_psk": "hex:..."` in `config.json`. Full snippet:
 [docs/DEPLOY.md](docs/DEPLOY.md#6-integrating-into-that-sky-server-fixed-sky-private-server).
 
+## GUI client (Windows)
+
+`Запустить SkyRay.bat` in the repository root (or `python gui\skyray_gui.py`) opens a small tkinter window with no extra dependencies:
+
+- server / PSK / SOCKS5 port / connection count fields (saved to `gui/skyray_gui_config.json`);
+- Start / Stop, colored status and connection log;
+- "Check IP via tunnel" button (api.ipify.org through the local SOCKS5);
+- "Windows system proxy" checkbox: sets `socks=127.0.0.1:PORT` in WinINET settings when connected (Chrome/Edge pick it up immediately) and restores the previous values on Stop or window close.
+
+If v2RayTun is running in TUN mode, disconnect it while testing: it captures all traffic and the SkyRay SOCKS5 stays out of the path.
+
 ## What it does and does not bypass
 
 - **Works against DPI blocking of VPN protocols**: the traffic on the wire is an

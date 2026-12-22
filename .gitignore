@@ -7,3 +7,4 @@ deploy/.env
 .DS_Store
 Thumbs.db
 __pycache__/
+gui/skyray_gui_config.json

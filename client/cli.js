@@ -7,7 +7,7 @@ const { TunnelPool } = require('./pool.js');
 const { Socks5Server } = require('./socks5.js');
 
 function usage() {
-  console.log(`Sky Tunnel client (local SOCKS5 -> WebSocket tunnel) v${require('../package.json').version}
+  console.log(`SkyRay client (local SOCKS5 -> WebSocket tunnel) v${require('../package.json').version}
 
 Usage:
   node client/cli.js --server ws://HOST:9000/account/ws --psk SECRET [--listen 127.0.0.1:1080]
@@ -16,7 +16,7 @@ Usage:
 
 Options:
   --server URL   Tunnel endpoint (ws:// or wss://). Default: ws://127.0.0.1:9000/account/ws
-  --psk SECRET   Pre-shared key ("hex:..." / "base64:..." supported). Env: SKY_TUNNEL_PSK
+  --psk SECRET   Pre-shared key ("hex:..." / "base64:..." supported). Env: SKYRAY_PSK
   --listen ADDR  Local SOCKS5 listen address. Default: 127.0.0.1:1080
   --conns N      Parallel WebSocket sessions (1-8). Default: 1
   --config FILE  JSON config file: { "server": "...", "psk": "...", "listen": "127.0.0.1:1080", "conns": 1, "insecure": false }
@@ -54,7 +54,7 @@ async function main() {
   }
 
   let cfg = {};
-  const configPath = args.config || process.env.SKY_TUNNEL_CONFIG;
+  const configPath = args.config || process.env.SKYRAY_CONFIG;
   if (configPath) {
     try {
       cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -64,10 +64,10 @@ async function main() {
     }
   }
 
-  const server = args.server || cfg.server || process.env.SKY_TUNNEL_URL || 'ws://127.0.0.1:9000/account/ws';
-  const psk = args.psk || cfg.psk || process.env.SKY_TUNNEL_PSK || '';
+  const server = args.server || cfg.server || process.env.SKYRAY_URL || 'ws://127.0.0.1:9000/account/ws';
+  const psk = args.psk || cfg.psk || process.env.SKYRAY_PSK || '';
   if (!psk) {
-    console.error('error: --psk SECRET (or "psk" in --config, or SKY_TUNNEL_PSK) is required — see --help');
+    console.error('error: --psk SECRET (or "psk" in --config, or SKYRAY_PSK) is required — see --help');
     process.exit(2);
   }
   const insecure = !!args.insecure || !!cfg.insecure;
@@ -98,7 +98,7 @@ async function main() {
   const shutdown = async () => {
     if (stopping) return;
     stopping = true;
-    console.log('\n[sky-tunnel] shutting down');
+    console.log('\n[skyray] shutting down');
     try { await socks.close(); } catch (e) {}
     pool.stop();
     process.exit(0);

@@ -1,5 +1,5 @@
 {
-  "name": "sky-tunnel",
+  "name": "skyray",
   "version": "1.0.0",
   "private": true,
   "description": "Tunnel that rides on Sky: Children of the Light WebSocket traffic (/account/ws): PSK handshake + AES-256-GCM + multiplexed TCP streams behind a local SOCKS5",
@@ -13,8 +13,8 @@
     "gen-psk": "node client/cli.js --gen-psk"
   },
   "bin": {
-    "sky-tunnel-server": "server/standalone.js",
-    "sky-tunnel-client": "client/cli.js"
+    "skyray-server": "server/standalone.js",
+    "skyray-client": "client/cli.js"
   },
   "keywords": [
     "vpn",

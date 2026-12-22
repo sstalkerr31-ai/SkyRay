@@ -6,10 +6,10 @@
 - Handshake: `HELLO` -> `CHALLENGE` -> `AUTH_OK`; HMAC-SHA256 proofs in both
   directions bind fresh 16-byte client and server nonces, so captured handshakes
   cannot be replayed.
-- Session keys: `HKDF-SHA256(psk, salt = clientNonce || serverNonce, info = "sky-tunnel/v1/keys")`
+- Session keys: `HKDF-SHA256(psk, salt = clientNonce || serverNonce, info = "skyray/v1/keys")`
   split into two direction keys.
 - Frames: AES-256-GCM, unique nonce per frame (4-byte key-derived prefix + 64-bit
-  counter), AAD `"sky-tunnel/v1"`. Counter is checked on receive and advanced only
+  counter), AAD `"skyray/v1"`. Counter is checked on receive and advanced only
   after successful authentication, which rejects replays, reordering, and
   cross-session frames.
 - Unauthenticated connections get no usable response: invalid `HELLO`/`AUTH_OK`
@@ -30,7 +30,7 @@ Full wire format: [docs/PROTOCOL.md](docs/PROTOCOL.md).
   short list of services, an unlisted domain cannot be reached regardless of the
   protocol.
 - **PSK management is manual.** There is one shared key per server; rotate it by
-  editing `/etc/sky-tunnel.env` (or `tunnel_psk` in the panel config) and
+  editing `/etc/skyray.env` (or `skyray_psk` in the panel config) and
   restarting, then update clients.
 - **SOCKS5 front-end has no authentication and listens on 127.0.0.1 by default.**
   Keep it on localhost; do not expose it to a LAN you do not trust.

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Sky Tunnel client: one WebSocket connection to the server, multiplexed streams
+ * SkyRay client: one WebSocket connection to the server, multiplexed streams
  * (SOCKS5 CONNECT requests are turned into streams by socks5.js).
  */
 
@@ -161,7 +161,7 @@ class TunnelClient extends EventEmitter {
         rejectUnauthorized: !this.insecure,
         perMessageDeflate: false,
         handshakeTimeout: 10000,
-        headers: Object.assign({ 'User-Agent': 'SkyTunnel/0.1' }, this.headers),
+        headers: Object.assign({ 'User-Agent': 'SkyRay/0.1' }, this.headers),
       });
     } catch (e) {
       this.emit('error', e);

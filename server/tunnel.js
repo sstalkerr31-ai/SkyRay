@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Sky Tunnel server side.
+ * SkyRay server side.
  *
  * Attaches to an existing ws.WebSocketServer (in that-sky-server-fixed this is the
  * `/account/ws` endpoint created in src/requests/skyNetworkTcp.js). Every connection

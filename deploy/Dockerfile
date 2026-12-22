@@ -1,6 +1,6 @@
-# Sky Tunnel server (standalone). Build from the repository root:
-#   docker build -f deploy/Dockerfile -t sky-tunnel .
-#   docker run -d --name sky-tunnel -p 127.0.0.1:9000:9000 -e SKY_TUNNEL_PSK=hex:... sky-tunnel
+# SkyRay server (standalone). Build from the repository root:
+#   docker build -f deploy/Dockerfile -t skyray .
+#   docker run -d --name skyray -p 127.0.0.1:9000:9000 -e SKYRAY_PSK=hex:... skyray
 FROM node:20-alpine
 
 ENV NODE_ENV=production

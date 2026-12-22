@@ -2,14 +2,14 @@
 'use strict';
 
 /**
- * Standalone Sky Tunnel server: HTTP + WebSocket on /account/ws.
+ * Standalone SkyRay server: HTTP + WebSocket on /account/ws.
  * Serves a small decoy page on "/" so the port looks like an ordinary website.
  *
  * Usage:
  *   node server/standalone.js --port 9000 --psk <secret> [--host 0.0.0.0] [--path /account/ws]
- *   node server/standalone.js --port 9000 --psk-file /etc/sky-tunnel.psk
+ *   node server/standalone.js --port 9000 --psk-file /etc/skyray.psk
  *
- * Env: SKY_TUNNEL_PSK, SKY_TUNNEL_PSK_FILE, PORT, HOST, SKY_TUNNEL_PATH, SKY_TUNNEL_MAX_STREAMS
+ * Env: SKYRAY_PSK, SKYRAY_PSK_FILE, PORT, HOST, SKYRAY_PATH, SKYRAY_MAX_STREAMS
  */
 
 const fs = require('node:fs');
@@ -23,25 +23,25 @@ function arg(name, def) {
 }
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
-  console.log(`Sky Tunnel standalone server
+  console.log(`SkyRay standalone server
 
 Usage: node server/standalone.js [options]
   --port N          Listen port (default: 9000, env PORT)
   --host ADDR       Listen address (default: 0.0.0.0, env HOST)
-  --path PATH       WebSocket path (default: /account/ws, env SKY_TUNNEL_PATH)
-  --psk SECRET      Pre-shared key ("hex:..." / "base64:..." / raw). Env SKY_TUNNEL_PSK
-  --psk-file FILE   Read the pre-shared key from FILE. Env SKY_TUNNEL_PSK_FILE
+  --path PATH       WebSocket path (default: /account/ws, env SKYRAY_PATH)
+  --psk SECRET      Pre-shared key ("hex:..." / "base64:..." / raw). Env SKYRAY_PSK
+  --psk-file FILE   Read the pre-shared key from FILE. Env SKYRAY_PSK_FILE
   --max-streams N   Concurrent streams per session (default: 256)`);
   process.exit(0);
 }
 
 const port = parseInt(arg('port', process.env.PORT || '9000'), 10);
 const host = arg('host', process.env.HOST || '0.0.0.0');
-const wsPath = arg('path', process.env.SKY_TUNNEL_PATH || '/account/ws');
-const maxStreams = parseInt(arg('max-streams', process.env.SKY_TUNNEL_MAX_STREAMS || '256'), 10) || 256;
-const pskFile = arg('psk-file', process.env.SKY_TUNNEL_PSK_FILE || '');
+const wsPath = arg('path', process.env.SKYRAY_PATH || '/account/ws');
+const maxStreams = parseInt(arg('max-streams', process.env.SKYRAY_MAX_STREAMS || '256'), 10) || 256;
+const pskFile = arg('psk-file', process.env.SKYRAY_PSK_FILE || '');
 
-let psk = arg('psk', process.env.SKY_TUNNEL_PSK || '');
+let psk = arg('psk', process.env.SKYRAY_PSK || '');
 if (!psk && pskFile) {
   try {
     psk = fs.readFileSync(pskFile, 'utf8').trim();
@@ -51,7 +51,7 @@ if (!psk && pskFile) {
   }
 }
 if (!psk) {
-  console.error('error: set --psk <secret>, --psk-file <file> or SKY_TUNNEL_PSK');
+  console.error('error: set --psk <secret>, --psk-file <file> or SKYRAY_PSK');
   process.exit(1);
 }
 
@@ -87,16 +87,16 @@ attachTunnel(wss, {
 });
 
 server.on('error', (e) => {
-  console.error('[sky-tunnel] server error: ' + e.message);
+  console.error('[skyray] server error: ' + e.message);
   process.exit(1);
 });
 
 server.listen(port, host, () => {
-  console.log(`[sky-tunnel] standalone server listening: ws://${host}:${port}${wsPath}`);
+  console.log(`[skyray] standalone server listening: ws://${host}:${port}${wsPath}`);
 });
 
 const shutdown = () => {
-  console.log('\n[sky-tunnel] shutting down');
+  console.log('\n[skyray] shutting down');
   try { wss.close(); } catch (e) {}
   try { server.close(() => process.exit(0)); } catch (e) { process.exit(0); }
   setTimeout(() => process.exit(0), 500).unref();

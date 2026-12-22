@@ -1,4 +1,4 @@
-# Sky Tunnel
+# SkyRay
 
 **Туннель, который едет поверх WebSocket-эндпоинта.** Локальный SOCKS5-прокси на
 компьютере заворачивает TCP-соединения в одну аутентифицированную WebSocket-сессию
@@ -7,7 +7,7 @@ Sky: Children of the Light), при желании — внутри TLS. Рас�
 VPN-протоколы блокируются DPI, а обычный HTTPS/WebSocket-трафик — нет.
 
 ```
-приложения ──SOCKS5──▶ sky-tunnel client ══ ws(s)://HOST/account/ws ══▶ tunnel server ──TCP──▶ интернет
+приложения ──SOCKS5──▶ skyray client ══ ws(s)://HOST/account/ws ══▶ tunnel server ──TCP──▶ интернет
                        (PSK-рукопожатие, AES-256-GCM, мультиплексирование, авто-реконнект)
 ```
 
@@ -44,17 +44,17 @@ curl --socks5-hostname 127.0.0.1:1080 http://example.com
 ## Деплой на VPS
 
 ```bash
-git clone <url-вашего-репо> sky-tunnel && cd sky-tunnel
+git clone <url-вашего-репо> skyray && cd skyray
 sudo bash deploy/install-vps.sh sky.example.com     # HTTPS + wss:// через Let's Encrypt
 # или без домена (обычный ws:// на порту 80):
 sudo bash deploy/install-vps.sh
 ```
 
 Скрипт ставит Node.js 20+, nginx, systemd-сервис, генерирует PSK в
-`/etc/sky-tunnel.env` и печатает готовую команду для клиента. Для Docker:
+`/etc/skyray.env` и печатает готовую команду для клиента. Для Docker:
 
 ```bash
-cd deploy && cp .env.example .env    # вписать SKY_TUNNEL_PSK в .env
+cd deploy && cp .env.example .env    # вписать SKYRAY_PSK в .env
 docker compose up -d --build
 ```
 
@@ -72,7 +72,7 @@ node client/cli.js --config client-config.json
 | Флаг | По умолчанию | Назначение |
 |---|---|---|
 | `--server URL` | `ws://127.0.0.1:9000/account/ws` | адрес туннеля (`ws://` или `wss://`) |
-| `--psk SECRET` | env `SKY_TUNNEL_PSK` | общий ключ (`hex:...`, `base64:...` или строка) |
+| `--psk SECRET` | env `SKYRAY_PSK` | общий ключ (`hex:...`, `base64:...` или строка) |
 | `--listen ADDR` | `127.0.0.1:1080` | локальный адрес SOCKS5 |
 | `--conns N` | `1` | параллельных WebSocket-сессий (1–8) |
 | `--config FILE` | — | JSON-конфиг |
@@ -95,8 +95,8 @@ sed "s#require('../lib/protocol.js')#require('./protocol.js')#" \
 ```
 
 Затем подключить в `src/requests/skyNetworkTcp.js` внутри `init()` (только при
-заданном `SKY_TUNNEL_PSK`) и запускать сервер с `SKY_TUNNEL_PSK=hex:...`; в
-`sky-server-panel` добавить `"tunnel_psk": "hex:..."` в `config.json`. Полный
+заданном `SKYRAY_PSK`) и запускать сервер с `SKYRAY_PSK=hex:...`; в
+`sky-server-panel` добавить `"skyray_psk": "hex:..."` в `config.json`. Полный
 сниппет: [docs/DEPLOY.md](docs/DEPLOY.md#6-integrating-into-that-sky-server-fixed-sky-private-server).
 
 ## Что обходит, а что нет

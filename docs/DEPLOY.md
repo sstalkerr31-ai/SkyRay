@@ -6,24 +6,24 @@ It needs Node.js 20+ and, for `wss://`, a domain + TLS certificate.
 ## 1. One-shot VPS install (Ubuntu 22.04/24.04, Debian 12)
 
 ```bash
-git clone <your-repo-url> sky-tunnel   # or copy the folder to the VPS
-cd sky-tunnel
+git clone <your-repo-url> skyray   # or copy the folder to the VPS
+cd skyray
 sudo bash deploy/install-vps.sh sky.example.com   # HTTPS + wss:// (Let's Encrypt)
 # or, without a domain (plain ws:// on port 80):
 sudo bash deploy/install-vps.sh
 ```
 
-The script installs Node.js 20+, nginx, a `skytunnel` system user, copies
-`lib/` and `server/` to `/opt/sky-tunnel`, runs `npm ci --omit=dev`, generates a
-PSK into `/etc/sky-tunnel.env` (mode 600), installs `sky-tunnel.service` and the
+The script installs Node.js 20+, nginx, a `skyray` system user, copies
+`lib/` and `server/` to `/opt/skyray`, runs `npm ci --omit=dev`, generates a
+PSK into `/etc/skyray.env` (mode 600), installs `skyray.service` and the
 nginx site, starts everything and prints the client command with the PSK.
 
 Useful commands afterwards:
 
 ```bash
-systemctl status sky-tunnel
-journalctl -u sky-tunnel -f
-cat /etc/sky-tunnel.env          # the PSK lives here
+systemctl status skyray
+journalctl -u skyray -f
+cat /etc/skyray.env          # the PSK lives here
 ```
 
 ## 2. Manual install (systemd + nginx)
@@ -35,24 +35,24 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo bash -
 sudo apt-get install -y nodejs
 
 # Files + dependencies
-sudo mkdir -p /opt/sky-tunnel && sudo cp -r lib server package.json package-lock.json /opt/sky-tunnel/
-cd /opt/sky-tunnel && sudo npm ci --omit=dev --no-audit --no-fund
+sudo mkdir -p /opt/skyray && sudo cp -r lib server package.json package-lock.json /opt/skyray/
+cd /opt/skyray && sudo npm ci --omit=dev --no-audit --no-fund
 
 # PSK + env
-sudo cp deploy/sky-tunnel.env.example /etc/sky-tunnel.env   # edit the PSK!
-sudo chmod 600 /etc/sky-tunnel.env
+sudo cp deploy/skyray.env.example /etc/skyray.env   # edit the PSK!
+sudo chmod 600 /etc/skyray.env
 
 # systemd
-sudo cp deploy/sky-tunnel.service /etc/systemd/system/
-sudo useradd --system --home-dir /opt/sky-tunnel --shell /usr/sbin/nologin skytunnel
-sudo systemctl daemon-reload && sudo systemctl enable --now sky-tunnel
+sudo cp deploy/skyray.service /etc/systemd/system/
+sudo useradd --system --home-dir /opt/skyray --shell /usr/sbin/nologin skyray
+sudo systemctl daemon-reload && sudo systemctl enable --now skyray
 
 # TLS with Let's Encrypt + nginx
 sudo certbot certonly --standalone -d sky.example.com       # stop nginx if it holds port 80
-sudo sed 's/sky\.example\.com/YOUR_DOMAIN/g' deploy/nginx-sky-tunnel.conf \
-  | sudo tee /etc/nginx/sites-available/sky-tunnel
-sudo ln -sf /etc/nginx/sites-available/sky-tunnel /etc/nginx/sites-enabled/
-sudo mkdir -p /var/www/sky-tunnel && sudo cp deploy/www/index.html /var/www/sky-tunnel/
+sudo sed 's/sky\.example\.com/YOUR_DOMAIN/g' deploy/nginx-skyray.conf \
+  | sudo tee /etc/nginx/sites-available/skyray
+sudo ln -sf /etc/nginx/sites-available/skyray /etc/nginx/sites-enabled/
+sudo mkdir -p /var/www/skyray && sudo cp deploy/www/index.html /var/www/skyray/
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -63,7 +63,7 @@ Firewall: allow 22/tcp, 80/tcp, 443/tcp. Port 9000 stays on `127.0.0.1` behind n
 
 ```bash
 cd deploy
-cp .env.example .env      # put your SKY_TUNNEL_PSK into .env
+cp .env.example .env      # put your SKYRAY_PSK into .env
 docker compose up -d --build
 docker compose logs -f
 ```
@@ -76,7 +76,7 @@ nginx config as above). For a plain `ws://` endpoint change the port mapping in
 
 ```bash
 node client/cli.js --gen-psk                         # copy the hex:... value
-SKY_TUNNEL_PSK='hex:...' HOST=0.0.0.0 PORT=9000 node server/standalone.js
+SKYRAY_PSK='hex:...' HOST=0.0.0.0 PORT=9000 node server/standalone.js
 ```
 
 Useful flags: `--port`, `--host`, `--path`, `--psk`, `--psk-file`, `--max-streams`.
@@ -137,16 +137,16 @@ The tunnel can ride on the game server's own WebSocket endpoint `/account/ws`
 
    ```js
    this.tunnel = null;
-   if (process.env.SKY_TUNNEL_PSK) {
+   if (process.env.SKYRAY_PSK) {
      const { attachTunnel } = require("../tunnel/tunnel.js");
-     this.tunnel = attachTunnel(this.websocket, { psk: process.env.SKY_TUNNEL_PSK });
+     this.tunnel = attachTunnel(this.websocket, { psk: process.env.SKYRAY_PSK });
    }
    ```
 
-3. Start the game server with `SKY_TUNNEL_PSK=hex:...`. Clients connect to
+3. Start the game server with `SKYRAY_PSK=hex:...`. Clients connect to
    `ws://GAME_SERVER:9000/account/ws` (or `wss://` through nginx).
-4. `sky-server-panel`: put `"tunnel_psk": "hex:..."` into `config.json` — the panel
-   passes it as `SKY_TUNNEL_PSK` and includes it in the `.env` export.
+4. `sky-server-panel`: put `"skyray_psk": "hex:..."` into `config.json` — the panel
+   passes it as `SKYRAY_PSK` and includes it in the `.env` export.
 
 The upstream `that-sky-server-fixed` server is GPL-3.0, same as this project.
 
@@ -155,7 +155,7 @@ The upstream `that-sky-server-fixed` server is GPL-3.0, same as this project.
 ```bash
 git pull
 npm ci
-sudo systemctl restart sky-tunnel          # on the VPS (manual/systemd install)
+sudo systemctl restart skyray          # on the VPS (manual/systemd install)
 docker compose up -d --build               # or with compose
 ```
 

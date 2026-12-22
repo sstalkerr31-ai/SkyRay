@@ -1,4 +1,4 @@
-# Sky Tunnel protocol v1
+# SkyRay protocol v1
 
 Transport: WebSocket (binary frames only), default path `/account/ws`, no subprotocol,
 no `permessage-deflate`. With TLS the client connects to `wss://HOST/account/ws`.
@@ -17,9 +17,9 @@ C -> S  AUTH_OK    [0x03][ver=1][mac 32]                                        
 ```
 
 - `clientNonce`, `serverNonce` — 16 random bytes each end.
-- `CHALLENGE.mac = HMAC-SHA256(psk, "sky-tunnel/challenge/v1" || clientNonce || serverNonce)`
+- `CHALLENGE.mac = HMAC-SHA256(psk, "skyray/challenge/v1" || clientNonce || serverNonce)`
   — lets the client authenticate the server before sending anything else.
-- `AUTH_OK.mac  = HMAC-SHA256(psk, "sky-tunnel/auth/v1" || clientNonce || serverNonce)`
+- `AUTH_OK.mac  = HMAC-SHA256(psk, "skyray/auth/v1" || clientNonce || serverNonce)`
   — lets the server authenticate the client. Wrong MAC: connection is dropped.
 
 `psk` is the raw bytes of the pre-shared key. On the command line / env it may be
@@ -28,7 +28,7 @@ C -> S  AUTH_OK    [0x03][ver=1][mac 32]                                        
 ## 2. Key schedule
 
 ```
-okm  = HKDF-SHA256(ikm = psk, salt = clientNonce || serverNonce, info = "sky-tunnel/v1/keys", len = 64)
+okm  = HKDF-SHA256(ikm = psk, salt = clientNonce || serverNonce, info = "skyray/v1/keys", len = 64)
 c2s  = okm[0..32)     client -> server key
 s2c  = okm[32..64)    server -> client key
 ```
@@ -44,9 +44,9 @@ After `AUTH_OK` every WebSocket binary message is:
 [nonce 12][ciphertext ...][tag 16]
 ```
 
-- Cipher: AES-256-GCM, AAD = ASCII `"sky-tunnel/v1"`.
+- Cipher: AES-256-GCM, AAD = ASCII `"skyray/v1"`.
 - Nonce: `prefix 4 || counter 8` (u64, starts at 0, increments by 1 per frame).
-  - `prefix = HMAC-SHA256(directionKey, "sky-tunnel/v1/nonce-prefix")[0..4)`
+  - `prefix = HMAC-SHA256(directionKey, "skyray/v1/nonce-prefix")[0..4)`
     — both ends derive the same prefix from the direction key.
   - Each direction has its own key and its own nonce state (`createNonceState`).
   - The receiver requires `counter == expected`; replays, reordering and frames
@@ -122,7 +122,7 @@ client                                   server                          target
 
 ## 7. Security notes
 
-- The PSK is the only secret. Use 32 random bytes (`sky-tunnel-client --gen-psk`).
+- The PSK is the only secret. Use 32 random bytes (`skyray-client --gen-psk`).
 - Handshake proves knowledge of the PSK in both directions and binds fresh nonces.
 - Unauthenticated connections receive no data: a silent probe is dropped after 5 s,
   a bad `AUTH_OK` is dropped immediately.

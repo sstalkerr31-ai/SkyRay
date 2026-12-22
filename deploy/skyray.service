@@ -1,14 +1,14 @@
 [Unit]
-Description=Sky Tunnel Server (WebSocket tunnel on /account/ws)
+Description=SkyRay Server (WebSocket tunnel on /account/ws)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=skytunnel
-Group=skytunnel
-WorkingDirectory=/opt/sky-tunnel
-EnvironmentFile=/etc/sky-tunnel.env
+User=skyray
+Group=skyray
+WorkingDirectory=/opt/skyray
+EnvironmentFile=/etc/skyray.env
 ExecStart=/usr/bin/node server/standalone.js
 Restart=always
 RestartSec=3

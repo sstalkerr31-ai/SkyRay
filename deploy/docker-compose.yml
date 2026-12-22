@@ -1,17 +1,17 @@
-# Sky Tunnel — docker compose (put in the same dir as a .env file with SKY_TUNNEL_PSK=hex:...).
-#   cd deploy && cp .env.example .env  (edit SKY_TUNNEL_PSK) && docker compose up -d --build
+# SkyRay — docker compose (put in the same dir as a .env file with SKYRAY_PSK=hex:...).
+#   cd deploy && cp .env.example .env  (edit SKYRAY_PSK) && docker compose up -d --build
 #
 # The container listens on 127.0.0.1:9000 only: put nginx with TLS in front
-# (see nginx-sky-tunnel.conf) and point clients at wss://YOUR_DOMAIN/account/ws.
+# (see nginx-skyray.conf) and point clients at wss://YOUR_DOMAIN/account/ws.
 # For a plain ws:// endpoint (no TLS, e.g. testing), change the port mapping to "9000:9000".
 services:
-  sky-tunnel:
+  skyray:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     environment:
-      SKY_TUNNEL_PSK: "${SKY_TUNNEL_PSK:?set SKY_TUNNEL_PSK in .env}"
+      SKYRAY_PSK: "${SKYRAY_PSK:?set SKYRAY_PSK in .env}"
       PORT: "9000"
     ports:
       - "127.0.0.1:9000:9000"

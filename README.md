@@ -173,6 +173,13 @@ docs/                   PROTOCOL.md, DEPLOY.md
 - [ ] Multiple PSK users and per-user revocation
 - [ ] Optional Noise-style forward secrecy
 
+## Legal notice
+
+- This is an independent project, **not affiliated with thatgamecompany**. "Sky: Children of the Light" is a trademark of its owner and is used only descriptively to state compatibility.
+- The repository contains **no TGC code, assets or servers**; the client does not connect to TGC servers and does not emulate their protocol. The SkyRay v1 protocol is original (PSK handshake + AES-256-GCM); `/account/ws` is merely the default WebSocket path in the configuration.
+- The optional integration targets the GPL-3.0 community server `that-sky-server-fixed` (upstream link in the README); its code is not included here, and this project is GPL-3.0, which is compatible with it.
+- You are responsible for how you use this software, including compliance with the laws of your jurisdiction and the terms of services you rely on. This is not legal advice.
+
 ## License
 
 GPL-3.0 (see [LICENSE](LICENSE)). The `that-sky-server-fixed` integration is designed

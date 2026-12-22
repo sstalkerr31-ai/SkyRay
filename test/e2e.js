@@ -329,6 +329,48 @@ async function main() {
     console.log('PASS 8: auto-reconnect after server drop');
   }
 
+  // 9) the same port also speaks HTTP proxy: CONNECT
+  {
+    const s = net.connect(socksPort, '127.0.0.1');
+    await new Promise((res, rej) => { s.once('connect', res); s.once('error', rej); });
+    s.write(`CONNECT 127.0.0.1:${httpPort} HTTP/1.1\r\nHost: 127.0.0.1:${httpPort}\r\n\r\n`);
+    let buf = Buffer.alloc(0);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('CONNECT timeout')), 3000);
+      const onData = (d) => {
+        buf = Buffer.concat([buf, d]);
+        if (buf.includes('\r\n\r\n')) { clearTimeout(t); s.removeListener('data', onData); resolve(); }
+      };
+      s.on('data', onData);
+      s.once('error', (e) => { clearTimeout(t); reject(e); });
+    });
+    assert.match(buf.toString('latin1'), /^HTTP\/1\.1 200/);
+    const rxP = readAll(s);
+    s.write('GET /via-connect HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n');
+    const rx = (await rxP).toString('utf8');
+    assert.ok(rx.includes('OK /via-connect'), 'unexpected body: ' + JSON.stringify(rx.slice(-60)));
+    console.log('PASS 9: HTTP proxy CONNECT on the same port');
+  }
+
+  // 10) the same port also speaks plain HTTP proxy (absolute-form request)
+  {
+    const resp = await new Promise((resolve, reject) => {
+      const s = net.connect(socksPort, '127.0.0.1', () => {
+        s.write(`GET http://127.0.0.1:${httpPort}/via-http-proxy HTTP/1.1\r\nHost: 127.0.0.1:${httpPort}\r\nConnection: close\r\n\r\n`);
+      });
+      const chunks = [];
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(Buffer.concat(chunks).toString('utf8')); } };
+      s.on('data', (d) => chunks.push(d));
+      s.on('end', fin);
+      s.on('close', fin);
+      s.on('error', reject);
+    });
+    assert.match(resp, /^HTTP\/1\.1 200/);
+    assert.ok(resp.includes('OK /via-http-proxy'), 'unexpected body: ' + JSON.stringify(resp.slice(-80)));
+    console.log('PASS 10: plain HTTP proxy request on the same port');
+  }
+
   // ---------------- cleanup
   client.stop();
   await socks.close();

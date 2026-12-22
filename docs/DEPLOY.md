@@ -108,7 +108,9 @@ curl --socks5-hostname 127.0.0.1:1080 http://example.com
 curl --socks5-hostname 127.0.0.1:1080 https://api.ipify.org     # should show the VPS IP
 ```
 
-Point applications at `socks5h://127.0.0.1:1080` (SOCKS5 with remote DNS):
+The same local port also accepts HTTP proxy requests (`CONNECT`, plain absolute-form HTTP), so
+Windows system proxy / Chrome / Edge can point at `127.0.0.1:1080` directly. SOCKS5 apps use
+`socks5h://127.0.0.1:1080` (SOCKS5 with remote DNS):
 
 - **Firefox**: Settings -> Network Settings -> Manual proxy -> SOCKS Host `127.0.0.1`,
   Port `1080`, SOCKS v5, check "Proxy DNS when using SOCKS v5".

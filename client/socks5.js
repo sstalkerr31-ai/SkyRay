@@ -7,6 +7,8 @@
 
 const net = require('node:net');
 const proto = require('../lib/protocol.js');
+const { attachPipe } = require('./pipe.js');
+const { handleHttpProxy } = require('./http-proxy.js');
 
 const SOCKS = Object.freeze({
   GENERAL: 1,
@@ -95,6 +97,14 @@ class Socks5Server {
 
     const onData = (chunk) => {
       buf = Buffer.concat([buf, chunk]);
+      // Not SOCKS5 (first byte 0x05)? Then it's an HTTP proxy client (CONNECT / absolute-form).
+      if (stage === 'greeting' && buf.length >= 1 && buf[0] !== 5) {
+        socket.removeListener('data', onData);
+        stage = 'http';
+        this.log('HTTP proxy');
+        handleHttpProxy(socket, buf, this.client, this.log);
+        return;
+      }
       for (;;) {
         if (stage === 'greeting') {
           if (buf.length < 2) return;
@@ -168,26 +178,7 @@ class Socks5Server {
       if (socket.destroyed) { stream.destroy(); return; }
       reply(0);
       socket.setNoDelay(true);
-
-      socket.on('data', (d) => stream.write(d));
-      socket.on('end', () => stream.end());
-      socket.on('close', () => stream.destroy());
-      socket.on('error', () => {});
-
-      stream.on('data', (d) => {
-        if (socket.destroyed) return;
-        const ok = socket.write(d);
-        if (!ok) {
-          stream.pauseRead();
-          socket.once('drain', () => stream.resumeRead());
-        }
-      });
-      stream.on('end', () => { if (!socket.destroyed) { try { socket.end(); } catch (e) {} } });
-      stream.on('close', () => { if (!socket.destroyed) socket.destroy(); });
-      stream.on('error', () => { if (!socket.destroyed) socket.destroy(); });
-
-      if (leftover && leftover.length) stream.write(leftover);
-      socket.resume();
+      attachPipe(socket, stream, leftover);
     }).catch((err) => {
       reply(socksReplyCode(err && err.tunnelCode));
       try { socket.end(); } catch (e) {}

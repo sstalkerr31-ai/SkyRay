@@ -73,7 +73,7 @@ node client/cli.js --config client-config.json
 |---|---|---|
 | `--server URL` | `ws://127.0.0.1:9000/account/ws` | tunnel endpoint (`ws://` or `wss://`) |
 | `--psk SECRET` | env `SKYRAY_PSK` | pre-shared key (`hex:...`, `base64:...` or raw) |
-| `--listen ADDR` | `127.0.0.1:1080` | local SOCKS5 listen address |
+| `--listen ADDR` | `127.0.0.1:1080` | local SOCKS5 + HTTP proxy listen address (one port, auto-detected) |
 | `--conns N` | `1` | parallel WebSocket sessions (1–8) |
 | `--config FILE` | — | JSON config file |
 | `--insecure` | off | skip TLS verification (self-signed test certs only) |
@@ -106,7 +106,7 @@ Then attach it in `src/requests/skyNetworkTcp.js` inside `init()` (only when
 - server / PSK / SOCKS5 port / connection count fields (saved to `gui/skyray_gui_config.json`);
 - Start / Stop, colored status and connection log;
 - "Check IP via tunnel" button (api.ipify.org through the local SOCKS5);
-- "Windows system proxy" checkbox: sets `socks=127.0.0.1:PORT` in WinINET settings when connected (Chrome/Edge pick it up immediately) and restores the previous values on Stop or window close.
+- "Windows system proxy" checkbox: sets the HTTP proxy `127.0.0.1:PORT` in WinINET settings when connected (Chrome/Edge pick it up immediately; Chromium ignores `socks=` entries in the registry proxy string, so the same local port also speaks HTTP proxy) and restores the previous values on Stop or window close.
 
 If v2RayTun is running in TUN mode, disconnect it while testing: it captures all traffic and the SkyRay SOCKS5 stays out of the path.
 

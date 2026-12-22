@@ -17,7 +17,7 @@ Usage:
 Options:
   --server URL   Tunnel endpoint (ws:// or wss://). Default: ws://127.0.0.1:9000/account/ws
   --psk SECRET   Pre-shared key ("hex:..." / "base64:..." supported). Env: SKYRAY_PSK
-  --listen ADDR  Local SOCKS5 listen address. Default: 127.0.0.1:1080
+  --listen ADDR  Local SOCKS5 + HTTP proxy listen address (same port, auto-detected). Default: 127.0.0.1:1080
   --conns N      Parallel WebSocket sessions (1-8). Default: 1
   --config FILE  JSON config file: { "server": "...", "psk": "...", "listen": "127.0.0.1:1080", "conns": 1, "insecure": false }
   --insecure     Do not verify TLS certificates (self-signed wss://).
@@ -90,7 +90,7 @@ async function main() {
     log: (m) => console.log(`[socks] ${m}`),
   });
   const addr = await socks.listen();
-  console.log(`[socks] SOCKS5 listening on ${addr.host}:${addr.port}`);
+  console.log(`[socks] SOCKS5/HTTP proxy listening on ${addr.host}:${addr.port}`);
   console.log(`[tunnel] connecting to ${server} (${pool.size} conn${pool.size > 1 ? 's' : ''}) ...`);
   pool.start();
 

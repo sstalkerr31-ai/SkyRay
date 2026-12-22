@@ -59,9 +59,9 @@ ORANGE = "#f5a623"
 RED = "#ff5d5d"
 
 HINT_TEMPLATE = (
-    "Приложения → socks5h://127.0.0.1:{port}  ·  Firefox: SOCKS v5 + «Proxy DNS when using SOCKS v5»  ·  "
-    "Chrome/Edge берут системный прокси Windows. Если включён v2RayTun в режиме TUN — выключи его на время "
-    "проверки, иначе весь трафик забирает он."
+    "Порт {port} понимает и SOCKS5 (socks5h://127.0.0.1:{port}), и HTTP-прокси (127.0.0.1:{port}). "
+    "Chrome/Edge берут системный прокси Windows; Firefox — SOCKS v5 + «Proxy DNS when using SOCKS v5». "
+    "Если включён v2RayTun в режиме TUN — выключи его на время проверки, иначе весь трафик забирает он."
 )
 
 
@@ -359,7 +359,7 @@ class SkyRayApp:
         self.sp_conns.pack(side="left", padx=(6, 18))
         tk.Checkbutton(
             opts,
-            text="Системный прокси Windows (socks=127.0.0.1:PORT)",
+            text="Системный прокси Windows (127.0.0.1:PORT)",
             variable=self.var_sysproxy,
             bg=BG,
             fg=FG,
@@ -536,9 +536,11 @@ class SkyRayApp:
         try:
             port = self._port()
             self.saved_proxy = _win_proxy_get()
-            win_proxy_set(True, f"socks=127.0.0.1:{port}")
+            # plain host:port in WinINET = HTTP proxy for all protocols; Chrome honours it
+            # (socks=host:port in the registry is ignored by Chromium, hence the HTTP proxy path).
+            win_proxy_set(True, f"127.0.0.1:{port}")
             self.proxy_active = True
-            self.log(f"Системный прокси Windows включён: socks=127.0.0.1:{port} (Chrome/Edge подхватят автоматически)")
+            self.log(f"Системный прокси Windows включён: 127.0.0.1:{port} (HTTP-прокси; Chrome/Edge подхватят автоматически)")
         except Exception as e:
             self.log(f"Не удалось включить системный прокси: {e}")
 

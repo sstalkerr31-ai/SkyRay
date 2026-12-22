@@ -1,0 +1,23 @@
+[Unit]
+Description=Sky Tunnel Server (WebSocket tunnel on /account/ws)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skytunnel
+Group=skytunnel
+WorkingDirectory=/opt/sky-tunnel
+EnvironmentFile=/etc/sky-tunnel.env
+ExecStart=/usr/bin/node server/standalone.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

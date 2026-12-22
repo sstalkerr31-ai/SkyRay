@@ -1,0 +1,153 @@
+# Sky Tunnel
+
+**A tunnel that rides on a WebSocket endpoint.** A local SOCKS5 proxy on your PC
+multiplexes TCP connections into a single authenticated WebSocket session to your
+server (`/account/ws`, the same endpoint a Sky: Children of the Light server uses),
+optionally wrapped in TLS. Built for networks where VPN protocols are blocked by DPI
+and ordinary HTTPS/WebSocket traffic is not.
+
+```
+apps ──SOCKS5──▶ sky-tunnel client ══ ws(s)://HOST/account/ws ══▶ tunnel server ──TCP──▶ internet
+                 (PSK handshake, AES-256-GCM, multiplexed streams, auto-reconnect)
+```
+
+[Русская версия](README.ru.md) · [Protocol spec](docs/PROTOCOL.md) · [Deployment guide](docs/DEPLOY.md) · [Security notes](SECURITY.md)
+
+## Features
+
+- **PSK authentication** — mutual HMAC-SHA256 challenge/response; silent or garbage
+  probes get no response and are dropped. No open proxy.
+- **AES-256-GCM** framing with unique per-frame nonces (key-derived prefix + 64-bit
+  counter); replays, reordering and cross-session frames are rejected.
+- **Multiplexed TCP streams** over one WebSocket (OPEN / DATA / FIN / CLOSE), proper
+  half-close, backpressure in both directions.
+- **Pool of parallel sessions** (`--conns 1..8`) to avoid single-TCP head-of-line limits.
+- **Auto-reconnect** with exponential backoff and keepalive ping/pong.
+- **Zero extra dependencies on the client** besides `ws` — Node.js 18+.
+- **Deploy kit**: one-shot VPS installer, systemd unit, nginx TLS config with a decoy
+  website, Dockerfile, docker-compose.
+- **Game-server integration**: the same module plugs into
+  [`that-sky-server-fixed`](https://github.com/that-sky-project) on `/account/ws`,
+  so the tunnel shares the game's HTTP port and looks like game traffic.
+- **Tests** (protocol unit tests + end-to-end) running on Linux and Windows in CI.
+
+## Quick start (local, 3 commands)
+
+```bash
+npm ci
+node client/cli.js --gen-psk                                  # prints hex:...  -> this is your PSK
+node server/standalone.js --port 9100 --psk 'hex:...'         # terminal 1
+node client/cli.js --server ws://127.0.0.1:9100/account/ws --psk 'hex:...'   # terminal 2
+curl --socks5-hostname 127.0.0.1:1080 http://example.com
+```
+
+## Deploy on a VPS
+
+```bash
+git clone <your-repo-url> sky-tunnel && cd sky-tunnel
+sudo bash deploy/install-vps.sh sky.example.com     # HTTPS + wss:// via Let's Encrypt
+# or without a domain (plain ws:// on port 80):
+sudo bash deploy/install-vps.sh
+```
+
+The script installs Node.js 20+, nginx, a systemd service, generates the PSK into
+`/etc/sky-tunnel.env` and prints the client command. Docker users:
+
+```bash
+cd deploy && cp .env.example .env    # put SKY_TUNNEL_PSK into .env
+docker compose up -d --build
+```
+
+Manual systemd/nginx steps, firewall notes and troubleshooting: [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Client
+
+```bash
+node client/cli.js --server wss://sky.example.com/account/ws --psk 'hex:...' \
+     --listen 127.0.0.1:1080 --conns 2
+# or with a JSON config file (see client-config.example.json):
+node client/cli.js --config client-config.json
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--server URL` | `ws://127.0.0.1:9000/account/ws` | tunnel endpoint (`ws://` or `wss://`) |
+| `--psk SECRET` | env `SKY_TUNNEL_PSK` | pre-shared key (`hex:...`, `base64:...` or raw) |
+| `--listen ADDR` | `127.0.0.1:1080` | local SOCKS5 listen address |
+| `--conns N` | `1` | parallel WebSocket sessions (1–8) |
+| `--config FILE` | — | JSON config file |
+| `--insecure` | off | skip TLS verification (self-signed test certs only) |
+| `--gen-psk` | — | print a fresh random PSK and exit |
+
+Point apps at `socks5h://127.0.0.1:1080` (SOCKS5 with remote DNS). Firefox, Chrome,
+curl, Telegram settings are listed in [docs/DEPLOY.md](docs/DEPLOY.md#5-client-on-your-machine).
+
+## Integrating with `that-sky-server-fixed`
+
+The tunnel can use the Sky private server's own `/account/ws` endpoint on its HTTP
+port instead of a standalone server:
+
+```bash
+SRV="/path/to/that-sky-server-fixed"
+cp lib/protocol.js "$SRV/src/tunnel/protocol.js"
+sed "s#require('../lib/protocol.js')#require('./protocol.js')#" \
+    server/tunnel.js > "$SRV/src/tunnel/tunnel.js"
+```
+
+Then attach it in `src/requests/skyNetworkTcp.js` inside `init()` (only when
+`SKY_TUNNEL_PSK` is set) and start the server with `SKY_TUNNEL_PSK=hex:...`; in
+`sky-server-panel` set `"tunnel_psk": "hex:..."` in `config.json`. Full snippet:
+[docs/DEPLOY.md](docs/DEPLOY.md#6-integrating-into-that-sky-server-fixed-sky-private-server).
+
+## What it does and does not bypass
+
+- **Works against DPI blocking of VPN protocols**: the traffic on the wire is an
+  ordinary WebSocket session (with TLS: an ordinary HTTPS connection to your domain
+  with a real certificate). There is no OpenVPN/WireGuard/Shadowsocks handshake or
+  signature to match.
+- **Works against SNI/IP blocklists** only as long as your domain/IP is not blocked —
+  keep the domain unremarkable and do not publish it, rotate a new one if needed.
+- **Does NOT bypass whitelist-only shutdowns** (mobile internet blackouts where only
+  listed services are reachable): an unlisted domain simply cannot be reached. No
+  protocol can fix that.
+- Heavy usage gets attention: there is no traffic shaping yet (see roadmap).
+
+Use it lawfully and at your own risk; you are responsible for how you use it and for
+complying with the laws of your jurisdiction.
+
+## Tests
+
+```bash
+npm test          # protocol unit tests + e2e: HTTP, 2 MiB echo, half-close,
+                  # refused target, wrong PSK, probes, pool, auto-reconnect
+```
+
+CI runs the suite on Ubuntu and Windows with Node 20, 22 and 24.
+
+## Project layout
+
+```
+lib/protocol.js         handshake, HKDF keys, AES-256-GCM frames, message codecs
+server/tunnel.js        attachTunnel(wsServer, opts): streams, backpressure, keepalive
+server/standalone.js    HTTP + WS server with decoy page
+client/tunnel-client.js single WS session, handshake, reconnect
+client/pool.js          N parallel sessions, least-loaded stream placement
+client/socks5.js        local SOCKS5 (TCP CONNECT, half-open safe)
+client/cli.js           CLI entry point
+test/                   protocol.test.js, e2e.js
+deploy/                 Dockerfile, docker-compose, systemd unit, nginx configs, VPS installer
+docs/                   PROTOCOL.md, DEPLOY.md
+```
+
+## Roadmap
+
+- [ ] Traffic shaping / padding to mimic game WebSocket profile
+- [ ] TUN mode (system-wide VPN instead of SOCKS5)
+- [ ] SOCKS5 UDP ASSOCIATE
+- [ ] Multiple PSK users and per-user revocation
+- [ ] Optional Noise-style forward secrecy
+
+## License
+
+GPL-3.0 (see [LICENSE](LICENSE)). The `that-sky-server-fixed` integration is designed
+for the GPL-3.0 community server of the same name. Not affiliated with thatgamecompany.

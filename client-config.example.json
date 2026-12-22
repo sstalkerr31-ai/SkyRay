@@ -1,0 +1,7 @@
+{
+  "server": "wss://sky.example.com/account/ws",
+  "psk": "hex:PASTE_YOUR_PSK_HERE",
+  "listen": "127.0.0.1:1080",
+  "conns": 1,
+  "insecure": false
+}

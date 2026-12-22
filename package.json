@@ -1,0 +1,35 @@
+{
+  "name": "sky-tunnel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tunnel that rides on Sky: Children of the Light WebSocket traffic (/account/ws): PSK handshake + AES-256-GCM + multiplexed TCP streams behind a local SOCKS5",
+  "main": "server/tunnel.js",
+  "scripts": {
+    "test": "node test/protocol.test.js && node test/e2e.js",
+    "test:protocol": "node test/protocol.test.js",
+    "test:e2e": "node test/e2e.js",
+    "server": "node server/standalone.js",
+    "client": "node client/cli.js",
+    "gen-psk": "node client/cli.js --gen-psk"
+  },
+  "bin": {
+    "sky-tunnel-server": "server/standalone.js",
+    "sky-tunnel-client": "client/cli.js"
+  },
+  "keywords": [
+    "vpn",
+    "tunnel",
+    "socks5",
+    "websocket",
+    "anti-censorship",
+    "dpi",
+    "sky-children-of-the-light"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.21.3"
+  },
+  "license": "GPL-3.0"
+}

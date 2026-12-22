@@ -153,7 +153,26 @@ The tunnel can ride on the game server's own WebSocket endpoint `/account/ws`
 The upstream `that-sky-server-fixed` server is GPL-3.0. SkyRay is MIT-licensed; MIT code can be
 combined with GPL-3.0 code (the combined work is then distributed under GPL-3.0).
 
-## 7. WSS when TCP 443 is busy
+## 7. Hardening checklist
+
+- **Firewall (ufw)** — deny incoming by default, allow only what you need (22 ssh, 443 xray, 80/8444 nginx,
+  2096 only if x-ui subscription links are used):
+  ```bash
+  ufw default deny incoming && ufw default allow outgoing
+  ufw allow 22/tcp && ufw allow 443/tcp && ufw allow 80/tcp && ufw allow 8444/tcp
+  ufw enable
+  ```
+  Do NOT expose the x-ui panel port (8443 by default) to the internet. Reach it through an SSH tunnel instead
+  (works with dynamic / CGNAT home IP): `ssh -L 8443:127.0.0.1:8443 root@VPS`, then open
+  `http://127.0.0.1:8443/<webBasePath>` in the browser while the tunnel is open.
+- **nginx**: the shipped templates set `server_tokens off;` and rate-limit `/account/ws` per IP
+  (`limit_req` 6 r/s, burst 20; `limit_conn` 16). If TLS is enabled, remove the plain `ws://` location
+  from the port-80 site (serve only the decoy page there).
+- **404 page**: `server/standalone.js` returns a normal-looking HTML 404, not JSON.
+- **PSK**: rotate it from time to time (edit `/etc/skyray.env`, `systemctl restart skyray`, update clients).
+- **SSH**: root only by key (`PasswordAuthentication no`, `PermitRootLogin without-password`), fail2ban enabled.
+
+## 8. WSS when TCP 443 is busy
 
 If another service already owns 443 (for example Xray/3x-ui), terminate TLS on an alternative port
 with `deploy/nginx-skyray-altport.conf` (placeholders: `YOUR_DOMAIN`, port 8444). Get a trusted
@@ -163,7 +182,7 @@ self-signed one and connect with `--insecure` / `"insecure": true` in the GUI co
 For TUN mode and integration with common clients (sing-box, v2rayN, Clash, ...) see
 `integrations/sing-box/` and the README section "WSS (TLS) and TUN mode".
 
-## 8. Updating
+## 9. Updating
 
 ```bash
 git pull

@@ -69,14 +69,29 @@ const DECOY_HTML = `<!doctype html>
 </html>
 `;
 
+const NOT_FOUND_HTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 Not Found</title>
+</head>
+<body style="font-family:system-ui,-apple-system,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222;line-height:1.5">
+<h1>404</h1>
+<p>Sorry, the page you are looking for was not found.</p>
+<p><a href="/" style="color:#2563eb">Back to the home page</a></p>
+</body>
+</html>
+`;
+
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(DECOY_HTML);
     return;
   }
-  res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify({ error: 'not found' }));
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(NOT_FOUND_HTML);
 });
 
 const wss = new WebSocketServer({ server, path: wsPath, maxPayload: 256 * 1024 });

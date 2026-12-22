@@ -2,6 +2,7 @@ package com.skyray.app;
 
 import android.content.Context;
 import android.os.PowerManager;
+import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -72,6 +73,7 @@ public class SkyRayEngine {
     private Proto.NonceState sendSeq, recvSeq;
 
     private final Map<Integer, Stream> streams = new ConcurrentHashMap<>();
+    private final Map<Integer, UdpSession> udpSessions = new ConcurrentHashMap<>();
     private int nextStreamId = 1;
     private SocksServer socks;
 
@@ -333,8 +335,30 @@ public class SkyRayEngine {
                     if (st != null) st.remoteFin();
                     break;
                 case Proto.MSG_CLOSE:
-                    if (st != null) st.remoteClose();
+                    if (st != null) {
+                        st.remoteClose();
+                    } else {
+                        UdpSession u = udpSessions.remove(id);
+                        if (u != null && !u.closed) {
+                            u.closed = true;
+                            try {
+                                u.listener.onUdpClosed();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
                     break;
+                case Proto.MSG_DGRAM: {
+                    UdpSession u = udpSessions.get(id);
+                    if (u != null && !u.closed) {
+                        try {
+                            Proto.Dgram d = Proto.decodeDatagram(payload);
+                            u.listener.onDatagram(d.host, d.port, d.data);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    break;
+                }
                 default:
                     break;
             }
@@ -422,6 +446,23 @@ public class SkyRayEngine {
     }
 
     // ------------------------------------------------------------------ streams
+
+    interface UdpListener {
+        void onDatagram(String host, int port, byte[] data);
+
+        void onUdpClosed();
+    }
+
+    static final class UdpSession {
+        final int id;
+        final UdpListener listener;
+        volatile boolean closed = false;
+
+        UdpSession(int id, UdpListener listener) {
+            this.id = id;
+            this.listener = listener;
+        }
+    }
 
     static final class Stream {
         final int id;
@@ -520,7 +561,7 @@ public class SkyRayEngine {
                 id = nextStreamId;
                 nextStreamId = (nextStreamId + 2) & 0x7fffffff;
                 if (nextStreamId == 0) nextStreamId = 1;
-            } while (streams.containsKey(id));
+            } while (streams.containsKey(id) || udpSessions.containsKey(id));
         }
         Stream st;
         try {
@@ -551,6 +592,56 @@ public class SkyRayEngine {
             streams.remove(id);
             Thread.currentThread().interrupt();
             throw new OpenException(ERR_GENERAL, "прервано");
+        }
+    }
+
+    UdpSession openUdp(UdpListener listener) throws OpenException {
+        if (!running) throw new OpenException(ERR_GENERAL, "клиент остановлен");
+        if (!ready) throw new OpenException(ERR_GENERAL, "нет соединения с сервером");
+        int id;
+        synchronized (streams) {
+            if (udpSessions.size() >= 256) throw new OpenException(ERR_TOO_MANY, "слишком много UDP-сессий");
+            do {
+                id = nextStreamId;
+                nextStreamId = (nextStreamId + 2) & 0x7fffffff;
+                if (nextStreamId == 0) nextStreamId = 1;
+            } while (streams.containsKey(id) || udpSessions.containsKey(id));
+        }
+        UdpSession s = new UdpSession(id, listener);
+        udpSessions.put(id, s);
+        return s;
+    }
+
+    void sendDatagram(UdpSession s, String host, int port, byte[] data) {
+        if (s.closed || !ready) return;
+        try {
+            sendInner(Proto.MSG_DGRAM, s.id, Proto.encodeDatagram(host, port, data));
+        } catch (Exception ignored) {
+            // UDP is best-effort
+        }
+    }
+
+    void closeUdp(UdpSession s) {
+        if (s.closed) return;
+        s.closed = true;
+        udpSessions.remove(s.id);
+        try {
+            if (ready) sendInner(Proto.MSG_CLOSE, s.id, null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void failAllUdp() {
+        List<UdpSession> list = new ArrayList<>(udpSessions.values());
+        udpSessions.clear();
+        for (UdpSession u : list) {
+            if (!u.closed) {
+                u.closed = true;
+                try {
+                    u.listener.onUdpClosed();
+                } catch (Exception ignored) {
+                }
+            }
         }
     }
 
@@ -593,6 +684,7 @@ public class SkyRayEngine {
             st.completeOpen(false, ERR_GENERAL, "соединение потеряно");
             st.closeApp();
         }
+        failAllUdp();
     }
 
     // ------------------------------------------------------------------ misc
@@ -605,11 +697,13 @@ public class SkyRayEngine {
     }
 
     private void status(String text, int kind) {
+        Log.i("SkyRay", "status: " + text);
         Listener l = listener;
         if (l != null) l.onStatus(text, kind);
     }
 
     private void log(String line) {
+        Log.i("SkyRay", line);
         Listener l = listener;
         if (l != null) l.onLog(line);
     }

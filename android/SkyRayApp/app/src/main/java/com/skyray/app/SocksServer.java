@@ -4,10 +4,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * Local proxy on 127.0.0.1:port. Speaks SOCKS5 (no-auth, CONNECT) and, multiplexed by
@@ -121,6 +125,10 @@ class SocksServer {
         }
         int portNum = (readByte(in) << 8) | readByte(in);
 
+        if (cmd == 3) {
+            handleUdpAssociate(s, in, out);
+            return;
+        }
         if (cmd != 1) {
             socksReply(out, 7);
             closeQuietly(s);
@@ -207,6 +215,215 @@ class SocksServer {
         out.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
         out.flush();
         pump(s, in, st);
+    }
+
+    // ------------------------------------------------------------------ SOCKS5 UDP ASSOCIATE
+
+    private static final class UdpReq {
+        final String host;
+        final int port;
+        final byte[] data;
+
+        UdpReq(String host, int port, byte[] data) {
+            this.host = host;
+            this.port = port;
+            this.data = data;
+        }
+    }
+
+    private void handleUdpAssociate(Socket control, InputStream in, OutputStream out) throws IOException {
+        final DatagramSocket relay;
+        try {
+            relay = new DatagramSocket(0, InetAddress.getByName("127.0.0.1"));
+        } catch (IOException e) {
+            socksReply(out, 1);
+            closeQuietly(control);
+            return;
+        }
+        int relayPort = relay.getLocalPort();
+        out.write(new byte[]{5, 0, 0, 1, 127, 0, 0, 1, (byte) (relayPort >>> 8), (byte) relayPort});
+        out.flush();
+
+        final boolean[] closed = new boolean[1];
+        final SkyRayEngine.UdpSession[] sess = new SkyRayEngine.UdpSession[1];
+        final InetSocketAddress[] appAddr = new InetSocketAddress[1];
+
+        final Runnable cleanup = new Runnable() {
+            @Override
+            public void run() {
+                synchronized (closed) {
+                    if (closed[0]) return;
+                    closed[0] = true;
+                }
+                try {
+                    relay.close();
+                } catch (Exception ignored) {
+                }
+                SkyRayEngine.UdpSession s = sess[0];
+                if (s != null) {
+                    sess[0] = null;
+                    eng.closeUdp(s);
+                }
+            }
+        };
+
+        // The association lives as long as the TCP control connection.
+        Thread watcher = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    while (in.read() >= 0) {
+                        // drain until the client closes the control connection
+                    }
+                } catch (IOException ignored) {
+                }
+                cleanup.run();
+            }
+        }, "skyray-udp-ctrl");
+        watcher.setDaemon(true);
+        watcher.start();
+
+        SkyRayEngine.UdpListener listener = new SkyRayEngine.UdpListener() {
+            @Override
+            public void onDatagram(String host, int port, byte[] data) {
+                InetSocketAddress target = appAddr[0];
+                if (target == null) return;
+                byte[] frame = udpReplyFrame(host, port, data);
+                if (frame == null) return;
+                try {
+                    relay.send(new DatagramPacket(frame, frame.length, target));
+                } catch (Exception ignored) {
+                }
+            }
+
+            @Override
+            public void onUdpClosed() {
+                cleanup.run();
+            }
+        };
+
+        byte[] buf = new byte[65536];
+        try {
+            while (true) {
+                DatagramPacket p = new DatagramPacket(buf, buf.length);
+                relay.receive(p);
+                if (p.getSocketAddress() instanceof InetSocketAddress) {
+                    appAddr[0] = (InetSocketAddress) p.getSocketAddress();
+                }
+                byte[] msg = Arrays.copyOf(p.getData(), p.getLength());
+                UdpReq r = parseUdpRequest(msg);
+                if (r == null) continue;
+                if (sess[0] == null) {
+                    try {
+                        sess[0] = eng.openUdp(listener);
+                    } catch (SkyRayEngine.OpenException e) {
+                        continue;
+                    }
+                }
+                SkyRayEngine.UdpSession s = sess[0];
+                if (s != null) eng.sendDatagram(s, r.host, r.port, r.data);
+            }
+        } catch (IOException e) {
+            cleanup.run();
+        } finally {
+            closeQuietly(control);
+        }
+    }
+
+    private static UdpReq parseUdpRequest(byte[] msg) {
+        if (msg.length < 4) return null;
+        if (msg[0] != 0 || msg[1] != 0 || msg[2] != 0) return null; // fragmentation not supported
+        int atyp = msg[3] & 0xff;
+        int off = 4;
+        String host;
+        if (atyp == 1) {
+            if (msg.length < off + 4 + 2) return null;
+            host = (msg[off] & 0xff) + "." + (msg[off + 1] & 0xff) + "." + (msg[off + 2] & 0xff) + "." + (msg[off + 3] & 0xff);
+            off += 4;
+        } else if (atyp == 4) {
+            if (msg.length < off + 16 + 2) return null;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 16; i += 2) {
+                if (i > 0) sb.append(':');
+                sb.append(Integer.toHexString(((msg[off + i] & 0xff) << 8) | (msg[off + i + 1] & 0xff)));
+            }
+            host = sb.toString();
+            off += 16;
+        } else if (atyp == 3) {
+            if (msg.length < off + 1) return null;
+            int n = msg[off] & 0xff;
+            if (msg.length < off + 1 + n + 2) return null;
+            host = new String(msg, off + 1, n, StandardCharsets.UTF_8);
+            off += 1 + n;
+        } else {
+            return null;
+        }
+        int port = ((msg[off] & 0xff) << 8) | (msg[off + 1] & 0xff);
+        off += 2;
+        byte[] data = Arrays.copyOfRange(msg, off, msg.length);
+        if (host.isEmpty() || port < 1 || data.length == 0) return null;
+        return new UdpReq(host, port, data);
+    }
+
+    /** RFC 1928 UDP reply header: RSV(2) FRAG(1) ATYP ADDR PORT + data */
+    private static byte[] udpReplyFrame(String host, int port, byte[] data) {
+        if (host == null || host.isEmpty() || data == null) return null;
+        ByteArrayOutputStream b = new ByteArrayOutputStream(3 + 1 + 16 + 2 + data.length);
+        b.write(0);
+        b.write(0);
+        b.write(0);
+        if (host.matches("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")) {
+            b.write(1);
+            for (String part : host.split("\\.")) b.write(Integer.parseInt(part) & 0xff);
+        } else if (host.contains(":")) {
+            int[] g = parseIpv6Groups(host);
+            if (g == null) return null;
+            b.write(4);
+            for (int i = 0; i < 8; i++) {
+                b.write((g[i] >>> 8) & 0xff);
+                b.write(g[i] & 0xff);
+            }
+        } else {
+            byte[] hb = host.getBytes(StandardCharsets.UTF_8);
+            if (hb.length > 255) return null;
+            b.write(3);
+            b.write(hb.length);
+            b.write(hb, 0, hb.length);
+        }
+        b.write((port >>> 8) & 0xff);
+        b.write(port & 0xff);
+        b.write(data, 0, data.length);
+        return b.toByteArray();
+    }
+
+    private static int[] parseIpv6Groups(String host) {
+        int idx = host.indexOf("::");
+        String left = idx >= 0 ? host.substring(0, idx) : host;
+        String right = idx >= 0 ? host.substring(idx + 2) : null;
+        String[] l = left.isEmpty() ? new String[0] : left.split(":");
+        String[] r = right == null ? null : (right.isEmpty() ? new String[0] : right.split(":"));
+        String[] groups;
+        if (r == null) {
+            groups = l;
+        } else {
+            int pad = 8 - l.length - r.length;
+            if (pad < 0) return null;
+            groups = new String[8];
+            for (int i = 0; i < l.length; i++) groups[i] = l[i];
+            for (int i = 0; i < pad; i++) groups[l.length + i] = "0";
+            for (int i = 0; i < r.length; i++) groups[l.length + pad + i] = r[i];
+        }
+        if (groups.length != 8) return null;
+        int[] out = new int[8];
+        for (int i = 0; i < 8; i++) {
+            try {
+                out[i] = Integer.parseInt(groups[i], 16);
+            } catch (Exception e) {
+                return null;
+            }
+            if (out[i] < 0 || out[i] > 0xffff) return null;
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ pipe app -> tunnel

@@ -27,6 +27,7 @@ final class Proto {
     static final int MSG_DATA = 4;
     static final int MSG_FIN = 5;
     static final int MSG_CLOSE = 6;
+    static final int MSG_DGRAM = 7;
 
     static final int NONCE_LEN = 16;
     static final int MAX_DATA = 32 * 1024;
@@ -182,6 +183,43 @@ final class Proto {
         b[4] = (byte) streamId;
         System.arraycopy(p, 0, b, 5, p.length);
         return b;
+    }
+
+    static final class Dgram {
+        final String host;
+        final int port;
+        final byte[] data;
+
+        Dgram(String host, int port, byte[] data) {
+            this.host = host;
+            this.port = port;
+            this.data = data;
+        }
+    }
+
+    static byte[] encodeDatagram(String host, int port, byte[] data) {
+        byte[] h = host.getBytes(StandardCharsets.UTF_8);
+        if (h.length == 0 || h.length > 255) throw new IllegalArgumentException("bad host");
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("bad port");
+        byte[] p = data == null ? new byte[0] : data;
+        byte[] b = new byte[1 + h.length + 2 + p.length];
+        b[0] = (byte) h.length;
+        System.arraycopy(h, 0, b, 1, h.length);
+        b[1 + h.length] = (byte) (port >>> 8);
+        b[2 + h.length] = (byte) port;
+        System.arraycopy(p, 0, b, 3 + h.length, p.length);
+        return b;
+    }
+
+    static Dgram decodeDatagram(byte[] payload) {
+        if (payload == null || payload.length < 4) throw new IllegalArgumentException("truncated datagram");
+        int hl = payload[0] & 0xff;
+        if (payload.length < 1 + hl + 2) throw new IllegalArgumentException("truncated datagram");
+        String host = new String(payload, 1, hl, StandardCharsets.UTF_8);
+        int port = ((payload[1 + hl] & 0xff) << 8) | (payload[2 + hl] & 0xff);
+        if (host.isEmpty() || port < 1) throw new IllegalArgumentException("bad datagram");
+        byte[] data = Arrays.copyOfRange(payload, 3 + hl, payload.length);
+        return new Dgram(host, port, data);
     }
 
     static byte[] encodeOpen(String host, int port) {

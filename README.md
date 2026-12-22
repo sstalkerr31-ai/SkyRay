@@ -169,7 +169,7 @@ docs/                   PROTOCOL.md, DEPLOY.md
 
 - [ ] Traffic shaping / padding to mimic game WebSocket profile
 - [ ] TUN mode (system-wide VPN instead of SOCKS5)
-- [x] SOCKS5 UDP ASSOCIATE (UDP over the tunnel, `DGRAM` message type; Android build is still TCP-only)
+- [x] SOCKS5 UDP ASSOCIATE (UDP over the tunnel, `DGRAM` message type; supported by the Android app too)
 - [ ] Multiple PSK users and per-user revocation
 - [ ] Optional Noise-style forward secrecy
 

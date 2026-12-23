@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -49,7 +48,6 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
     private SharedPreferences prefs;
     private final StringBuilder logBuf = new StringBuilder();
     private final SimpleDateFormat ts = new SimpleDateFormat("HH:mm:ss", Locale.US);
-    private boolean udpTest = false;
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -64,14 +62,6 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
         engine.setListener(this);
         setContentView(buildUi());
         loadFields();
-        applyIntent(getIntent());
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        applyIntent(intent);
     }
 
     @Override
@@ -228,20 +218,6 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
                 .apply();
     }
 
-    /** Optional automation / testing: am start ... --es server ... --es ip ... --es psk ... --es port ... --ez autostart true */
-    private void applyIntent(Intent intent) {
-        if (intent == null) return;
-        boolean changed = false;
-        String v;
-        if ((v = intent.getStringExtra("server")) != null) { eServer.setText(v); changed = true; }
-        if ((v = intent.getStringExtra("ip")) != null) { eIp.setText(v); changed = true; }
-        if ((v = intent.getStringExtra("psk")) != null) { ePsk.setText(v); changed = true; }
-        if ((v = intent.getStringExtra("port")) != null) { ePort.setText(v); changed = true; }
-        if (changed) saveFields();
-        if (intent.getBooleanExtra("udptest", false)) udpTest = true;
-        if (intent.getBooleanExtra("autostart", false)) doStart();
-    }
-
     private void doStart() {
         String server = eServer.getText().toString().trim();
         String ip = eIp.getText().toString().trim();
@@ -281,76 +257,6 @@ public class MainActivity extends Activity implements SkyRayEngine.Listener {
             btnStart.setEnabled(true);
             btnStop.setEnabled(false);
             return;
-        }
-        if (udpTest) {
-            udpTest = false;
-            runUdpSelfTest(port);
-        }
-    }
-
-    private void uiLog(final String line) {
-        runOnUiThread(() -> appendLog(line));
-    }
-
-    /** Automation: --ez udptest true — sends a UDP DNS query through our own SOCKS5 UDP ASSOCIATE. */
-    private void runUdpSelfTest(final int port) {
-        new Thread(() -> {
-            java.net.Socket ctrl = null;
-            java.net.DatagramSocket u = null;
-            try {
-                long t0 = System.currentTimeMillis();
-                while (System.currentTimeMillis() - t0 < 12000 && !engine.isReady()) Thread.sleep(100);
-                if (!engine.isReady()) {
-                    uiLog("UDP self-test: FAIL (туннель не готов)");
-                    return;
-                }
-                ctrl = new java.net.Socket("127.0.0.1", port);
-                ctrl.setSoTimeout(6000);
-                java.io.InputStream in = ctrl.getInputStream();
-                java.io.OutputStream out = ctrl.getOutputStream();
-                out.write(new byte[]{5, 1, 0});
-                out.flush();
-                byte[] r = new byte[2];
-                readFully(in, r);
-                if (r[0] != 5 || r[1] != 0) throw new IllegalStateException("greeting failed " + r[0] + "," + r[1]);
-                out.write(new byte[]{5, 3, 0, 1, 0, 0, 0, 0, 0, 0});
-                out.flush();
-                byte[] rep = new byte[10];
-                readFully(in, rep);
-                if (rep[0] != 5 || rep[1] != 0) throw new IllegalStateException("associate failed, code " + rep[1]);
-                int relayPort = ((rep[8] & 0xff) << 8) | (rep[9] & 0xff);
-
-                u = new java.net.DatagramSocket();
-                u.setSoTimeout(6000);
-                java.io.ByteArrayOutputStream q = new java.io.ByteArrayOutputStream();
-                q.write(new byte[]{0, 0, 0, 1, 8, 8, 8, 8, 0, 53}); // 8.8.8.8:53
-                q.write(new byte[]{(byte) 0xab, (byte) 0xcd, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0,
-                        7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0, 0, 1, 0, 1});
-                byte[] msg = q.toByteArray();
-                u.send(new java.net.DatagramPacket(msg, msg.length, java.net.InetAddress.getByName("127.0.0.1"), relayPort));
-                byte[] rbuf = new byte[2048];
-                java.net.DatagramPacket rp = new java.net.DatagramPacket(rbuf, rbuf.length);
-                u.receive(rp);
-                int len = rp.getLength();
-                if (len < 10 + 12) throw new IllegalStateException("short reply " + len);
-                int rcode = rbuf[10 + 3] & 0x0f;
-                String src = (rbuf[4] & 0xff) + "." + (rbuf[5] & 0xff) + "." + (rbuf[6] & 0xff) + "." + (rbuf[7] & 0xff);
-                uiLog("UDP self-test: " + (rcode == 0 ? "OK" : "FAIL") + " (ответ " + len + " байт от " + src + ", rcode=" + rcode + ")");
-            } catch (Exception e) {
-                uiLog("UDP self-test: FAIL " + e);
-            } finally {
-                try { if (u != null) u.close(); } catch (Exception ignored) {}
-                try { if (ctrl != null) ctrl.close(); } catch (Exception ignored) {}
-            }
-        }, "skyray-udptest").start();
-    }
-
-    private static void readFully(java.io.InputStream in, byte[] buf) throws java.io.IOException {
-        int off = 0;
-        while (off < buf.length) {
-            int n = in.read(buf, off, buf.length - off);
-            if (n < 0) throw new java.io.EOFException("eof");
-            off += n;
         }
     }
 

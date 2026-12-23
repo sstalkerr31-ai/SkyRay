@@ -1,4 +1,4 @@
-# SkyRay protocol v1
+# SkyRay protocol v2
 
 Transport: WebSocket (binary frames only), default path `/account/ws`, no subprotocol,
 no `permessage-deflate`. With TLS the client connects to `wss://HOST/account/ws`.
@@ -7,28 +7,25 @@ All integers are big-endian unless stated otherwise.
 
 ## 1. Handshake (plaintext WebSocket binary frames)
 
-The client speaks first. A server that does not receive a valid `HELLO` within
-5 seconds silently closes the connection (probes get nothing useful).
-
 ```
-C -> S  HELLO      [0x01][ver=1][clientNonce 16]                                (18 bytes)
-S -> C  CHALLENGE  [0x02][ver=1][serverNonce 16][mac 32]                        (50 bytes)
-C -> S  AUTH_OK    [0x03][ver=1][mac 32]                                        (34 bytes)
+C -> S  HELLO      [0x01][ver=2][time u64][clientNonce 16][mac 32]   (58 bytes)
+S -> C  CHALLENGE  [0x02][ver=2][serverNonce 16][mac 32]             (50 bytes)
 ```
 
-- `clientNonce`, `serverNonce` — 16 random bytes each end.
-- `CHALLENGE.mac = HMAC-SHA256(psk, "skyray/challenge/v1" || clientNonce || serverNonce)`
-  — lets the client authenticate the server before sending anything else.
-- `AUTH_OK.mac  = HMAC-SHA256(psk, "skyray/auth/v1" || clientNonce || serverNonce)`
-  — lets the server authenticate the client. Wrong MAC: connection is dropped.
+- `time` - client UNIX time in seconds.
+- `HELLO.mac = HMAC-SHA256(psk, "skyray/hello/v2" || first 26 bytes of HELLO)`
+- `CHALLENGE.mac = HMAC-SHA256(psk, "skyray/challenge/v2" || clientNonce || serverNonce)`
 
-`psk` is the raw bytes of the pre-shared key. On the command line / env it may be
-`hex:<hex>`, `base64:<b64>` or a plain string (UTF-8 bytes).
+The server answers only a HELLO that has a valid MAC, is within 120 s of its clock,
+is not older than the server process and has a nonce not seen before. Anything else
+gets no reply; the connection is closed by the 5 s handshake timer. Both clocks must
+be roughly correct. The PSK must be at least 16 bytes. Version 2 is not compatible
+with version 1.
 
 ## 2. Key schedule
 
 ```
-okm  = HKDF-SHA256(ikm = psk, salt = clientNonce || serverNonce, info = "skyray/v1/keys", len = 64)
+okm  = HKDF-SHA256(ikm = psk, salt = clientNonce || serverNonce, info = "skyray/v2/keys", len = 64)
 c2s  = okm[0..32)     client -> server key
 s2c  = okm[32..64)    server -> client key
 ```
@@ -38,13 +35,13 @@ there is no forward secrecy: a leaked PSK decrypts recorded sessions.
 
 ## 3. Encrypted frames
 
-After `AUTH_OK` every WebSocket binary message is:
+After `CHALLENGE` every WebSocket binary message is:
 
 ```
 [nonce 12][ciphertext ...][tag 16]
 ```
 
-- Cipher: AES-256-GCM, AAD = ASCII `"skyray/v1"`.
+- Cipher: AES-256-GCM, AAD = ASCII `"skyray/v2"`.
 - Nonce: `prefix 4 || counter 8` (u64, starts at 0, increments by 1 per frame).
   - `prefix = HMAC-SHA256(directionKey, "skyray/v1/nonce-prefix")[0..4)`
     — both ends derive the same prefix from the direction key.
@@ -125,7 +122,8 @@ client                                   server                          target
 
 - The PSK is the only secret. Use 32 random bytes (`skyray-client --gen-psk`).
 - Handshake proves knowledge of the PSK in both directions and binds fresh nonces.
-- Unauthenticated connections receive no data: a silent probe is dropped after 5 s,
-  a bad `AUTH_OK` is dropped immediately.
+- Unauthenticated connections receive no data (see section 1).
+- The server refuses destinations on its own loopback, LAN, link-local and interface
+  addresses (`OPEN_ERR` 6) unless started with `--allow-private`.
 - No forward secrecy (static PSK). No traffic-analysis resistance beyond looking
   like an ordinary WebSocket session over TLS — see README limitations.

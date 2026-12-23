@@ -13,12 +13,11 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** SkyRay protocol v1: handshake, HKDF keys, AES-256-GCM frames with counter nonces. */
 final class Proto {
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     // handshake frame types (plaintext)
     static final int HS_HELLO = 0x01;
     static final int HS_CHALLENGE = 0x02;
-    static final int HS_AUTH_OK = 0x03;
 
     // inner (encrypted) message types
     static final int MSG_OPEN = 1;
@@ -32,7 +31,7 @@ final class Proto {
     static final int NONCE_LEN = 16;
     static final int MAX_DATA = 32 * 1024;
 
-    static final byte[] AAD = "skyray/v1".getBytes(StandardCharsets.US_ASCII);
+    static final byte[] AAD = "skyray/v2".getBytes(StandardCharsets.US_ASCII);
     static final SecureRandom RNG = new SecureRandom();
 
     private Proto() {}
@@ -76,17 +75,14 @@ final class Proto {
     }
 
     static byte[] challengeMac(byte[] psk, byte[] clientNonce, byte[] serverNonce) throws Exception {
-        return macLabeled(psk, "skyray/challenge/v1", clientNonce, serverNonce);
+        return macLabeled(psk, "skyray/challenge/v2", clientNonce, serverNonce);
     }
 
-    static byte[] authMac(byte[] psk, byte[] clientNonce, byte[] serverNonce) throws Exception {
-        return macLabeled(psk, "skyray/auth/v1", clientNonce, serverNonce);
-    }
 
     static byte[][] deriveKeys(byte[] psk, byte[] clientNonce, byte[] serverNonce) throws Exception {
         byte[] salt = concat(clientNonce, serverNonce);
         byte[] prk = hmac(salt, psk); // HKDF-Extract
-        byte[] info = "skyray/v1/keys".getBytes(StandardCharsets.US_ASCII);
+        byte[] info = "skyray/v2/keys".getBytes(StandardCharsets.US_ASCII);
         byte[] okm = hkdfExpand(prk, info, 64);
         return new byte[][]{Arrays.copyOfRange(okm, 0, 32), Arrays.copyOfRange(okm, 32, 64)}; // c2s, s2c
     }
@@ -156,22 +152,16 @@ final class Proto {
 
     // ---- message codecs
 
-    static byte[] buildHello(byte[] clientNonce) {
-        byte[] b = new byte[2 + NONCE_LEN];
-        b[0] = (byte) HS_HELLO;
-        b[1] = (byte) VERSION;
-        System.arraycopy(clientNonce, 0, b, 2, NONCE_LEN);
-        return b;
+    static byte[] buildHello(byte[] psk, byte[] clientNonce) throws Exception {
+        byte[] head = new byte[2 + 8 + NONCE_LEN];
+        head[0] = (byte) HS_HELLO;
+        head[1] = (byte) VERSION;
+        long t = System.currentTimeMillis() / 1000;
+        for (int i = 0; i < 8; i++) head[2 + i] = (byte) (t >>> (56 - 8 * i));
+        System.arraycopy(clientNonce, 0, head, 10, NONCE_LEN);
+        return concat(head, hmac(psk, "skyray/hello/v2".getBytes(StandardCharsets.US_ASCII), head));
     }
 
-    static byte[] buildAuthOk(byte[] psk, byte[] clientNonce, byte[] serverNonce) throws Exception {
-        byte[] mac = authMac(psk, clientNonce, serverNonce);
-        byte[] b = new byte[2 + 32];
-        b[0] = (byte) HS_AUTH_OK;
-        b[1] = (byte) VERSION;
-        System.arraycopy(mac, 0, b, 2, 32);
-        return b;
-    }
 
     static byte[] encodeMsg(int type, int streamId, byte[] payload) {
         byte[] p = payload == null ? new byte[0] : payload;

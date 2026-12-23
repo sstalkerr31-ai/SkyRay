@@ -22,6 +22,7 @@ class TunnelPool extends EventEmitter {
 
   start() {
     if (this.clients.length) return;
+    proto.requirePsk(this.options.psk);
     const opts = Object.assign({}, this.options);
     delete opts.conns;
     for (let i = 0; i < this.size; i++) {

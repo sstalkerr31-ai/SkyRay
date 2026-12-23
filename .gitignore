@@ -8,6 +8,7 @@ deploy/.env
 Thumbs.db
 __pycache__/
 gui/skyray_gui_config.json
+gui/skyray_proxy_backup.json
 integrations/sing-box/*.exe
 integrations/sing-box/*.zip
 integrations/sing-box/LICENSE

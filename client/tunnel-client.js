@@ -140,7 +140,7 @@ class TunnelClient extends EventEmitter {
     super();
     if (!options.url) throw new Error('TunnelClient: url is required');
     this.url = options.url;
-    this.psk = proto.parsePsk(options.psk);
+    this.psk = proto.requirePsk(options.psk);
     this.insecure = !!options.insecure;
     this.headers = options.headers || {};
     // connectIp: dial this IP instead of resolving the URL hostname. TLS SNI and
@@ -204,8 +204,9 @@ class TunnelClient extends EventEmitter {
       const wsOpts = {
         rejectUnauthorized: !this.insecure,
         perMessageDeflate: false,
+        maxPayload: 1024 * 1024,
         handshakeTimeout: 10000,
-        headers: Object.assign({ 'User-Agent': 'SkyRay/0.1' }, this.headers),
+        headers: Object.assign({ 'User-Agent': 'Mozilla/5.0' }, this.headers),
       };
       if (this.connectIp) {
         const ip = this.connectIp;
@@ -232,7 +233,15 @@ class TunnelClient extends EventEmitter {
       try {
         const clientNonce = crypto.randomBytes(proto.NONCE_LEN);
         this._handshake = { step: 'challenge', clientNonce };
-        ws.send(proto.buildHello(clientNonce));
+        ws.send(proto.buildHello(this.psk, clientNonce));
+        clearTimeout(this._hsTimer);
+        this._hsTimer = setTimeout(() => {
+          if (this.ws === ws && this.state === 'handshaking') {
+            this.emit('error', new Error('server did not answer: check PSK, clock and versions'));
+            ws.terminate();
+          }
+        }, 10000);
+        if (this._hsTimer.unref) this._hsTimer.unref();
       } catch (e) {
         try { ws.terminate(); } catch (e2) {}
       }
@@ -297,7 +306,7 @@ class TunnelClient extends EventEmitter {
         this.recvSeq = proto.createNonceState(keys.s2c);
         hs.step = 'ready';
         this._handshake = null;
-        ws.send(proto.buildAuthOk(this.psk, hs.clientNonce, ch.serverNonce));
+        clearTimeout(this._hsTimer);
         this._backoff = this.reconnectMinMs;
         this._setState('ready');
         this._startPing();

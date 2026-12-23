@@ -15,8 +15,8 @@ apps ──SOCKS5──▶ skyray client ══ ws(s)://HOST/account/ws ══�
 
 ## Features
 
-- **PSK authentication** — mutual HMAC-SHA256 challenge/response; silent or garbage
-  probes get no response and are dropped. No open proxy.
+- **PSK authentication** - the first client frame is signed; unsigned or replayed
+  probes get no response. No open proxy. Server localhost/LAN is blocked by default.
 - **AES-256-GCM** framing with unique per-frame nonces (key-derived prefix + 64-bit
   counter); replays, reordering and cross-session frames are rejected.
 - **Multiplexed TCP streams** over one WebSocket (OPEN / DATA / FIN / CLOSE), proper
@@ -176,7 +176,7 @@ docs/                   PROTOCOL.md, DEPLOY.md
 ## Legal notice
 
 - This is an independent project, **not affiliated with thatgamecompany**. "Sky: Children of the Light" is a trademark of its owner and is used only descriptively to state compatibility.
-- The repository contains **no TGC code, assets or servers**; the client does not connect to TGC servers and does not emulate their protocol. The SkyRay v1 protocol is original (PSK handshake + AES-256-GCM); `/account/ws` is merely the default WebSocket path in the configuration.
+- The repository contains **no TGC code, assets or servers**; the client does not connect to TGC servers and does not emulate their protocol. The SkyRay v2 protocol is original (PSK handshake + AES-256-GCM); `/account/ws` is merely the default WebSocket path in the configuration.
 - The optional integration targets the GPL-3.0 community server `that-sky-server-fixed` (upstream link in the README); its code is not included here, and this project is MIT-licensed, which is compatible with GPL-3.0 (the combined work is then GPL-3.0).
 - You are responsible for how you use this software, including compliance with the laws of your jurisdiction and the terms of services you rely on. This is not legal advice.
 

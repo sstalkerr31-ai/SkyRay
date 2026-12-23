@@ -24,6 +24,7 @@ Options:
   --config FILE  JSON config file: { "server", "psk", "listen", "conns", "insecure", "connect_ip" }
   --insecure     Do not verify TLS certificates (self-signed wss://).
   --gen-psk      Print a fresh random PSK (hex) and exit.
+  --verbose      Log every destination host (off by default).
   --version      Print version and exit.
   --help         Show this help.
 
@@ -35,7 +36,7 @@ function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--insecure' || a === '--gen-psk' || a === '--help' || a === '-h' || a === '--version') {
+    if (a === '--insecure' || a === '--gen-psk' || a === '--help' || a === '-h' || a === '--version' || a === '--verbose') {
       out[a.replace(/^-+/, '')] = true;
     } else if (a.startsWith('--')) {
       out[a.slice(2)] = argv[++i];
@@ -81,6 +82,9 @@ async function main() {
   const listenHost = idx > 0 ? listenRaw.slice(0, idx) : '127.0.0.1';
   const listenPort = parseInt(idx > 0 ? listenRaw.slice(idx + 1) : listenRaw, 10) || 1080;
 
+  if (/^ws:\/\/(?!(127\.0\.0\.1|localhost|\[::1\])[:\/])/i.test(server)) {
+    console.log('[skyray] WARNING: ws:// without TLS is easy to fingerprint, use wss://');
+  }
   const pool = new TunnelPool({ url: server, psk, insecure, conns, connectIp });
   pool.on('state', (s) => console.log(`[tunnel] ${s}`));
   pool.on('conn-state', (i, s) => console.log(`[tunnel] conn#${i + 1} ${s}`));
@@ -90,7 +94,8 @@ async function main() {
     client: pool,
     host: listenHost,
     port: listenPort,
-    log: (m) => console.log(`[socks] ${m}`),
+    // visited hosts stay out of the log unless asked for
+    log: args.verbose ? (m) => console.log(`[socks] ${m}`) : () => {},
   });
   const addr = await socks.listen();
   console.log(`[socks] SOCKS5/HTTP proxy listening on ${addr.host}:${addr.port}`);

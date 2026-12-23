@@ -98,6 +98,7 @@ public class SkyRayEngine {
         this.url = url == null ? "" : url.trim();
         this.connectIp = connectIp == null ? "" : connectIp.trim();
         this.psk = Proto.parsePsk(pskStr);
+        if (this.psk.length < 16) throw new IllegalArgumentException("PSK слишком короткий (нужно от 16 байт)");
         this.localPort = localPort;
         running = true;
         try {
@@ -221,11 +222,11 @@ public class SkyRayEngine {
             ss.setSSLParameters(sp);
             ss.connect(new InetSocketAddress(dialHost, port), 12000);
             ss.startHandshake();
-            if (hostname) {
-                HostnameVerifier hv = HttpsURLConnection.getDefaultHostnameVerifier();
-                if (!hv.verify(host, ss.getSession())) {
-                    throw new SecurityException("Сертификат не соответствует имени " + host);
-                }
+            // verified for IP literals too (matched against the certificate's IP SAN)
+            HostnameVerifier hv = HttpsURLConnection.getDefaultHostnameVerifier();
+            if (!hv.verify(host, ss.getSession())) {
+                ss.close();
+                throw new SecurityException("Сертификат не соответствует имени " + host);
             }
             s = ss;
         } else {
@@ -245,7 +246,7 @@ public class SkyRayEngine {
         String hostHeader = port == (tls ? 443 : 80) ? host : host + ":" + port;
         String req = "GET " + path + " HTTP/1.1\r\n"
                 + "Host: " + hostHeader + "\r\n"
-                + "User-Agent: SkyRay-Android/1.0\r\n"
+                + "User-Agent: Mozilla/5.0\r\n"
                 + "Upgrade: websocket\r\n"
                 + "Connection: Upgrade\r\n"
                 + "Sec-WebSocket-Key: " + keyB64 + "\r\n"
@@ -261,9 +262,9 @@ public class SkyRayEngine {
             log("Внимание: Sec-WebSocket-Accept не совпал");
         }
 
-        // Tunnel handshake: HELLO -> CHALLENGE -> AUTH_OK
+        // Tunnel handshake: HELLO (signed) -> CHALLENGE
         byte[] cn = Proto.random(Proto.NONCE_LEN);
-        writeWsFrame(0x2, Proto.buildHello(cn));
+        writeWsFrame(0x2, Proto.buildHello(psk, cn));
         byte[] challenge = readWsMessage();
         if (challenge.length != 2 + Proto.NONCE_LEN + 32 || (challenge[0] & 0xff) != Proto.HS_CHALLENGE) {
             throw new IOException("Неверный ответ сервера (CHALLENGE)");
@@ -281,7 +282,6 @@ public class SkyRayEngine {
         recvKey = keys[1];
         sendSeq = new Proto.NonceState(sendKey);
         recvSeq = new Proto.NonceState(recvKey);
-        writeWsFrame(0x2, Proto.buildAuthOk(psk, cn, sn));
 
         // Liveness: the server sends a WebSocket ping every 25 s, so 60 s of silence = dead link.
         s.setSoTimeout(60000);

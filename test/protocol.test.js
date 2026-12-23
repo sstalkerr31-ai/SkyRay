@@ -26,17 +26,16 @@ console.log('ok parsePsk');
 const cn = crypto.randomBytes(proto.NONCE_LEN);
 const sn = crypto.randomBytes(proto.NONCE_LEN);
 
-const hello = proto.buildHello(cn);
-assert.equal(hello.length, 18);
-assert.equal(hello[0], proto.HS.HELLO);
-assert.equal(hello[1], proto.PROTO_VERSION);
-assert.ok(proto.parseHello(hello).clientNonce.equals(cn));
-{
-  const badVer = Buffer.from(hello);
-  badVer[1] = 99;
-  assert.throws(() => proto.parseHello(badVer));
-  assert.throws(() => proto.parseHello(hello.subarray(0, 10)));
-  assert.throws(() => proto.parseHello(Buffer.concat([hello, Buffer.from([0])])));
+const hello = proto.buildHello(psk, cn, 1000);
+assert.equal(hello.length, 58);
+assert.ok(proto.parseHello(psk, hello).clientNonce.equals(cn));
+assert.equal(proto.parseHello(psk, hello).timeSec, 1000);
+assert.throws(() => proto.parseHello(otherPsk, hello));
+assert.throws(() => proto.parseHello(psk, hello.subarray(0, 18)));
+for (const i of [0, 1, 5, 12, 57]) {
+  const bad = Buffer.from(hello);
+  bad[i] ^= 1;
+  assert.throws(() => proto.parseHello(psk, bad));
 }
 
 const ch = proto.buildChallenge(psk, cn, sn);
@@ -53,16 +52,6 @@ assert.ok(!proto.safeEqual(pch.mac, proto.challengeMac(otherPsk, cn, sn)));
   assert.ok(!proto.safeEqual(t.mac, proto.challengeMac(psk, cn, t.serverNonce)));
 }
 
-const aok = proto.buildAuthOk(psk, cn, sn);
-assert.equal(aok.length, 34);
-assert.ok(proto.safeEqual(proto.parseAuthOk(aok).mac, proto.authMac(psk, cn, sn)));
-assert.ok(!proto.safeEqual(proto.parseAuthOk(aok).mac, proto.authMac(otherPsk, cn, sn)));
-{
-  const badVer = Buffer.from(aok);
-  badVer[1] = 2;
-  assert.throws(() => proto.parseAuthOk(badVer));
-  assert.throws(() => proto.parseAuthOk(Buffer.alloc(10)));
-}
 console.log('ok handshake');
 
 // ---- key derivation

@@ -11,6 +11,8 @@
 
 const net = require('node:net');
 const dgram = require('node:dgram');
+const dns = require('node:dns');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const proto = require('../lib/protocol.js');
 
@@ -24,18 +26,80 @@ const DEFAULTS = {
   pingIntervalMs: 25000,
   udpIdleMs: 60000,
   maxUdp: 256,
+  maxPending: 64,           // connections that have not authenticated yet
+  maxSessions: 64,
+  allowPrivate: false,      // true = clients may reach localhost / LAN of the server
   maxChunk: proto.MAX_DATA,
   highWater: 1024 * 1024, // pause reading from targets when ws send buffer grows past this
   lowWater: 256 * 1024,   // resume when it drains below this
   log: () => {},
 };
 
+// Destinations a tunnel client must not reach: the server itself, its LAN, cloud metadata.
+function buildBlockList() {
+  const list = new net.BlockList();
+  for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+    ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4]]) {
+    list.addSubnet(a, p, 'ipv4');
+  }
+  for (const [a, p] of [['::', 96], ['64:ff9b::', 96], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]]) {
+    list.addSubnet(a, p, 'ipv6');
+  }
+  for (const ifaces of Object.values(os.networkInterfaces())) {
+    for (const i of ifaces || []) {
+      const addr = i.address.split('%')[0];
+      if (net.isIP(addr)) list.addAddress(addr, net.isIP(addr) === 6 ? 'ipv6' : 'ipv4');
+    }
+  }
+  return list;
+}
+
+function notAllowed() {
+  return Object.assign(new Error('destination not allowed'), { code: 'ENOTALLOWED' });
+}
+
 class TunnelServer {
   constructor(options = {}) {
     this.opts = Object.assign({}, DEFAULTS, options);
     if (!this.opts.psk) throw new Error('tunnel: psk is required');
-    this.psk = proto.parsePsk(this.opts.psk);
+    this.psk = proto.requirePsk(this.opts.psk);
     this.connections = new Set();
+    this.blockList = buildBlockList();
+    this.seenNonces = new Map(); // clientNonce -> expiry (ms), replay protection
+    this.startSec = Math.floor(Date.now() / 1000);
+  }
+
+  _isAllowed(ip) {
+    if (this.opts.allowPrivate) return true;
+    const family = net.isIP(ip);
+    if (!family || ip.includes('%')) return false;
+    return !this.blockList.check(ip, family === 6 ? 'ipv6' : 'ipv4');
+  }
+
+  /** dns.lookup that only returns permitted addresses (checked at connect time: no rebinding). */
+  _lookup(hostname, options, cb) {
+    if (typeof options === 'function') { cb = options; options = {}; }
+    dns.lookup(hostname, { all: true, family: options.family || 0 }, (err, addrs) => {
+      if (err) return cb(err);
+      const ok = addrs.filter((a) => this._isAllowed(a.address));
+      if (!ok.length) return cb(notAllowed());
+      if (options.all) return cb(null, ok);
+      return cb(null, ok[0].address, ok[0].family);
+    });
+  }
+
+  /** A HELLO is fresh if it is recent, newer than this process and never seen before. */
+  _isFresh({ timeSec, clientNonce }) {
+    const now = Date.now();
+    if (timeSec < this.startSec || Math.abs(now / 1000 - timeSec) > proto.MAX_CLOCK_SKEW_S) return false;
+    for (const [n, exp] of this.seenNonces) {
+      if (exp > now) break;
+      this.seenNonces.delete(n);
+    }
+    const key = clientNonce.toString('hex');
+    if (this.seenNonces.has(key)) return false;
+    this.seenNonces.set(key, now + 2 * proto.MAX_CLOCK_SKEW_S * 1000 + 1000);
+    return true;
   }
 
   /** Attach to an existing ws.WebSocketServer instance. */
@@ -45,17 +109,22 @@ class TunnelServer {
   }
 
   _handleConnection(ws, req) {
+    let pending = 0;
+    for (const c of this.connections) if (c.state !== 'open') pending++;
+    if (pending >= this.opts.maxPending) {
+      ws.on('error', () => {});
+      ws.terminate();
+      return;
+    }
     const conn = {
       ws,
       remote: (req && req.socket && req.socket.remoteAddress) || '?',
-      state: 'hello', // hello -> auth -> open -> closed
+      state: 'hello', // hello -> open -> closed (or ignore)
       streams: new Map(),
       udp: new Map(),
       alive: true,
       pausedAll: false,
       transportPaused: 0,
-      clientNonce: null,
-      serverNonce: null,
       sendKey: null,
       recvKey: null,
       sendSeq: null,
@@ -74,33 +143,32 @@ class TunnelServer {
     ws.on('message', (data, isBinary) => {
       if (conn.state === 'closed') return;
       try {
-        if (!isBinary) return this._drop(conn);
-        const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-
+        // Unauthenticated garbage is ignored; the handshake timer closes the connection,
+        // so a probe cannot tell a wrong guess from silence.
+        if (conn.state === 'ignore') return;
         if (conn.state === 'hello') {
-          const { clientNonce } = proto.parseHello(buf);
-          conn.clientNonce = clientNonce;
-          conn.serverNonce = crypto.randomBytes(proto.NONCE_LEN);
-          conn.state = 'auth';
-          conn.ws.send(proto.buildChallenge(this.psk, clientNonce, conn.serverNonce));
-          return;
-        }
-
-        if (conn.state === 'auth') {
-          const { mac } = proto.parseAuthOk(buf);
-          const expect = proto.authMac(this.psk, conn.clientNonce, conn.serverNonce);
-          if (!proto.safeEqual(expect, mac)) return this._drop(conn);
-          const keys = proto.deriveKeys(this.psk, conn.clientNonce, conn.serverNonce);
+          conn.state = 'ignore';
+          if (!isBinary) return;
+          const hello = proto.parseHello(this.psk, Buffer.from(data));
+          if (!this._isFresh(hello)) return;
+          let sessions = 0;
+          for (const c of this.connections) if (c.state === 'open') sessions++;
+          if (sessions >= this.opts.maxSessions) return;
+          const serverNonce = crypto.randomBytes(proto.NONCE_LEN);
+          const keys = proto.deriveKeys(this.psk, hello.clientNonce, serverNonce);
           conn.sendKey = keys.s2c;
           conn.recvKey = keys.c2s;
           conn.sendSeq = proto.createNonceState(keys.s2c);
           conn.recvSeq = proto.createNonceState(keys.c2s);
           conn.state = 'open';
           clearTimeout(conn.hsTimer);
+          conn.ws.send(proto.buildChallenge(this.psk, hello.clientNonce, serverNonce));
           this._startKeepalive(conn);
           this.opts.log(`tunnel session opened from ${conn.remote}`);
           return;
         }
+        if (!isBinary) return this._drop(conn);
+        const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
 
         let inner;
         try {
@@ -110,7 +178,7 @@ class TunnelServer {
         }
         this._onMsg(conn, proto.decodeMsg(inner));
       } catch (e) {
-        this._drop(conn);
+        if (conn.state !== 'ignore') this._drop(conn);
       }
     });
 
@@ -176,7 +244,10 @@ class TunnelServer {
     };
     conn.streams.set(streamId, stream);
 
-    const socket = net.connect({ host: target.host, port: target.port });
+    if (net.isIP(target.host) && !this._isAllowed(target.host)) {
+      return this._failStream(conn, stream, proto.ERR.NOT_ALLOWED, 'destination not allowed');
+    }
+    const socket = net.connect({ host: target.host, port: target.port, lookup: this._lookup.bind(this) });
     stream.socket = socket;
     socket.setNoDelay(true);
 
@@ -209,6 +280,7 @@ class TunnelServer {
     socket.on('error', (err) => {
       if (stream.closed || stream.opened) return; // opened streams are finalized by 'close'
       const code =
+        err.code === 'ENOTALLOWED' ? proto.ERR.NOT_ALLOWED :
         err.code === 'ECONNREFUSED' ? proto.ERR.REFUSED :
         err.code === 'ENOTFOUND' || err.code === 'EHOSTUNREACH' || err.code === 'EAI_AGAIN' ? proto.ERR.HOST_UNREACHABLE :
         err.code === 'ENETUNREACH' ? proto.ERR.NET_UNREACHABLE :
@@ -255,22 +327,8 @@ class TunnelServer {
     let u = conn.udp.get(sessionId);
     if (!u) {
       if (conn.udp.size >= this.opts.maxUdp) return;
-      let sock;
-      try {
-        sock = dgram.createSocket(net.isIP(d.host) === 6 ? 'udp6' : 'udp4');
-      } catch (e) {
-        return;
-      }
-      u = { sock, last: Date.now(), timer: null, closed: false };
+      u = { sock: null, last: Date.now(), timer: null, closed: false };
       conn.udp.set(sessionId, u);
-      sock.on('message', (msg, rinfo) => {
-        if (u.closed) return;
-        u.last = Date.now();
-        try {
-          this._sendMsg(conn, proto.MSG.DGRAM, sessionId, proto.encodeDatagram(rinfo.address, rinfo.port, msg));
-        } catch (e) {}
-      });
-      sock.on('error', () => this._closeUdp(conn, sessionId));
       u.timer = setInterval(() => {
         if (u.closed) return;
         if (Date.now() - u.last > this.opts.udpIdleMs) this._closeUdp(conn, sessionId);
@@ -278,8 +336,35 @@ class TunnelServer {
       if (u.timer.unref) u.timer.unref();
     }
     u.last = Date.now();
+    if (net.isIP(d.host)) {
+      if (this._isAllowed(d.host)) this._sendDatagram(conn, sessionId, u, d.host, d);
+      return;
+    }
+    this._lookup(d.host, { family: u.sock ? u.family : 0 }, (err, address) => {
+      if (!err && !u.closed) this._sendDatagram(conn, sessionId, u, address, d);
+    });
+  }
+
+  _sendDatagram(conn, sessionId, u, address, d) {
+    if (!u.sock) {
+      u.family = net.isIP(address);
+      try {
+        u.sock = dgram.createSocket(u.family === 6 ? 'udp6' : 'udp4');
+      } catch (e) {
+        return;
+      }
+      u.sock.on('message', (msg, rinfo) => {
+        // drop datagrams while the tunnel is congested instead of buffering without limit
+        if (u.closed || conn.ws.bufferedAmount > this.opts.highWater) return;
+        u.last = Date.now();
+        try {
+          this._sendMsg(conn, proto.MSG.DGRAM, sessionId, proto.encodeDatagram(rinfo.address, rinfo.port, msg));
+        } catch (e) {}
+      });
+      u.sock.on('error', () => this._closeUdp(conn, sessionId));
+    }
     try {
-      u.sock.send(d.data, d.port, d.host, () => {});
+      u.sock.send(d.data, d.port, address, () => {});
     } catch (e) {}
   }
 

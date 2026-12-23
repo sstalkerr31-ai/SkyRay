@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const { attachTunnel } = require('./tunnel.js');
+const proto = require('../lib/protocol.js');
 
 function arg(name, def) {
   const i = process.argv.indexOf('--' + name);
@@ -31,7 +32,8 @@ Usage: node server/standalone.js [options]
   --path PATH       WebSocket path (default: /account/ws, env SKYRAY_PATH)
   --psk SECRET      Pre-shared key ("hex:..." / "base64:..." / raw). Env SKYRAY_PSK
   --psk-file FILE   Read the pre-shared key from FILE. Env SKYRAY_PSK_FILE
-  --max-streams N   Concurrent streams per session (default: 256)`);
+  --max-streams N   Concurrent streams per session (default: 256)
+  --allow-private   Let clients reach localhost / LAN of the server (off by default)`);
   process.exit(0);
 }
 
@@ -95,9 +97,14 @@ const server = http.createServer((req, res) => {
 });
 
 const wss = new WebSocketServer({ server, path: wsPath, maxPayload: 256 * 1024 });
+if (proto.parsePsk(psk).length < proto.MIN_PSK_LEN) {
+  console.error('error: PSK is too short, generate one: node client/cli.js --gen-psk');
+  process.exit(1);
+}
 attachTunnel(wss, {
   psk,
   maxStreams,
+  allowPrivate: process.argv.includes('--allow-private'),
   log: (m) => console.log('[tunnel] ' + m),
 });
 

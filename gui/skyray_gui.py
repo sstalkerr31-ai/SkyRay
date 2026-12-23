@@ -38,6 +38,8 @@ IS_WIN = os.name == "nt"
 ROOT = Path(__file__).resolve().parent.parent
 CLI_JS = ROOT / "client" / "cli.js"
 CONFIG_PATH = Path(__file__).resolve().parent / "skyray_gui_config.json"
+# previous Windows proxy settings, kept on disk so a crash or reboot cannot leave the dead proxy behind
+PROXY_BACKUP = Path(__file__).resolve().parent / "skyray_proxy_backup.json"
 
 DEFAULTS = {
     "server": "wss://sky.example.com:8444/account/ws",
@@ -214,6 +216,7 @@ class SkyRayApp:
         self.q = queue.Queue()
         self.cfg = self._load_cfg()
         self._build()
+        self._recover_sysproxy()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(50, self._pump)
 
@@ -585,6 +588,10 @@ class SkyRayApp:
         try:
             port = self._port()
             self.saved_proxy = _win_proxy_get()
+            PROXY_BACKUP.write_text(
+                json.dumps({"enable": self.saved_proxy[0], "server": self.saved_proxy[1], "ours": f"127.0.0.1:{port}"}),
+                encoding="utf-8",
+            )
             # plain host:port in WinINET = HTTP proxy for all protocols; Chrome honours it
             # (socks=host:port in the registry is ignored by Chromium, hence the HTTP proxy path).
             win_proxy_set(True, f"127.0.0.1:{port}")
@@ -599,11 +606,25 @@ class SkyRayApp:
         try:
             en, srv = self.saved_proxy
             win_proxy_set(bool(en), srv)
+            PROXY_BACKUP.unlink(missing_ok=True)
             self.log("Системный прокси Windows восстановлен как было")
         except Exception as e:
             self.log(f"Не удалось восстановить системный прокси: {e}")
         self.proxy_active = False
         self.saved_proxy = None
+
+    def _recover_sysproxy(self):
+        """Restore the proxy if the previous run died without doing it."""
+        if not IS_WIN or not PROXY_BACKUP.is_file():
+            return
+        try:
+            data = json.loads(PROXY_BACKUP.read_text(encoding="utf-8"))
+            if _win_proxy_get()[1] == data["ours"]:
+                win_proxy_set(bool(data["enable"]), str(data["server"]))
+                self.log("Прошлый запуск не вернул системный прокси — восстановил")
+            PROXY_BACKUP.unlink()
+        except Exception as e:
+            self.log(f"Не удалось восстановить системный прокси: {e}")
 
     # ---- actions (main thread)
     def start(self):
@@ -638,6 +659,8 @@ class SkyRayApp:
             return
 
         insecure = bool(self.cfg.get("insecure", False))
+        if insecure:
+            self.log("ВНИМАНИЕ: проверка TLS-сертификата отключена (insecure)")
         connect_ip = self.var_connectip.get().strip()
         self._save_cfg(server, psk, port, conns, bool(self.var_sysproxy.get()), insecure, connect_ip)
         args = [
@@ -645,8 +668,6 @@ class SkyRayApp:
             str(CLI_JS),
             "--server",
             server,
-            "--psk",
-            psk,
             "--listen",
             f"127.0.0.1:{port}",
             "--conns",
@@ -659,6 +680,7 @@ class SkyRayApp:
         try:
             self.proc = subprocess.Popen(
                 args,
+                env=dict(os.environ, SKYRAY_PSK=psk),
                 cwd=str(ROOT),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

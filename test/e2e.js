@@ -116,7 +116,7 @@ async function main() {
   // ---------------- tunnel server
   const httpServer = http.createServer((req, res) => { res.writeHead(404); res.end(); });
   const wss = new WebSocketServer({ server: httpServer, path: WS_PATH, maxPayload: 256 * 1024 });
-  attachTunnel(wss, { psk: PSK, handshakeTimeoutMs: 300, log: () => {} });
+  attachTunnel(wss, { psk: PSK, allowPrivate: true, handshakeTimeoutMs: 300, log: () => {} });
   const serverPort = await listen(httpServer);
   const wsUrl = `ws://127.0.0.1:${serverPort}${WS_PATH}`;
 
@@ -185,7 +185,7 @@ async function main() {
 
   // 5) wrong PSK rejected, good tunnel keeps working
   {
-    const badClient = new TunnelClient({ url: wsUrl, psk: 'wrong-psk', reconnectMinMs: 200, reconnectMaxMs: 400 });
+    const badClient = new TunnelClient({ url: wsUrl, psk: 'wrong-psk-wrong-psk', reconnectMinMs: 200, reconnectMaxMs: 400 });
     badClient.on('error', () => {});
     badClient.start();
     const badSocks = new Socks5Server({ client: badClient, host: '127.0.0.1', port: 0 });
@@ -222,36 +222,64 @@ async function main() {
       });
     });
 
-    // 6b: valid HELLO, garbage AUTH_OK
-    await new Promise((resolve, reject) => {
+    // 6b: nothing without the PSK gets an answer, a replayed HELLO neither
+    const answers = (frame) => new Promise((resolve) => {
       const ws = new WebSocket(wsUrl);
-      const cn = crypto.randomBytes(16);
-      let step = 0;
-      let closed = false;
-      const t = setTimeout(() => { try { ws.terminate(); } catch (e) {} reject(new Error('bad auth not dropped')); }, 2000);
-      ws.on('open', () => ws.send(proto.buildHello(cn)));
-      ws.on('message', (data) => {
-        step++;
-        if (step === 1) {
-          proto.parseChallenge(Buffer.from(data)); // must be a well-formed challenge
-          const fake = Buffer.alloc(2 + 32);
-          fake[0] = proto.HS.AUTH_OK;
-          fake[1] = proto.PROTO_VERSION;
-          ws.send(fake);
-        } else {
-          clearTimeout(t);
-          try { ws.terminate(); } catch (e) {}
-          reject(new Error('bad auth got a response'));
-        }
-      });
+      let n = 0;
+      ws.on('open', () => ws.send(frame));
+      ws.on('message', () => { n++; });
       ws.on('error', () => {});
-      ws.on('close', () => {
-        closed = true;
-        clearTimeout(t);
-        if (step === 1) resolve();
-      });
+      ws.on('close', () => resolve(n));
     });
-    console.log('PASS 6: unauthenticated probes dropped');
+    const key = proto.parsePsk(PSK);
+    const other = crypto.randomBytes(32);
+    const now = Math.floor(Date.now() / 1000);
+    assert.equal(await answers(Buffer.concat([Buffer.from([1, 1]), crypto.randomBytes(16)])), 0, 'v1 probe answered');
+    assert.equal(await answers(crypto.randomBytes(58)), 0, 'garbage answered');
+    assert.equal(await answers(proto.buildHello(other, crypto.randomBytes(16))), 0, 'wrong key answered');
+    assert.equal(await answers(proto.buildHello(key, crypto.randomBytes(16), now - 3600)), 0, 'stale HELLO answered');
+    const hello = proto.buildHello(key, crypto.randomBytes(16));
+    const first = new WebSocket(wsUrl);
+    await new Promise((res, rej) => {
+      first.on('open', () => first.send(hello));
+      first.once('message', res);
+      first.on('error', rej);
+    });
+    first.terminate();
+    assert.equal(await answers(hello), 0, 'replayed HELLO answered');
+    console.log('PASS 6: probes, wrong keys, stale and replayed HELLOs get nothing');
+  }
+
+  // 6c) default policy: the server's own localhost / LAN is unreachable
+  {
+    const hs = http.createServer();
+    const w = new WebSocketServer({ server: hs, path: WS_PATH });
+    const srv = attachTunnel(w, { psk: PSK });
+    const port = await listen(hs);
+    const c = new TunnelClient({ url: `ws://127.0.0.1:${port}${WS_PATH}`, psk: PSK, reconnect: false });
+    c.on('error', () => {});
+    await new Promise((resolve) => { c.on('state', (s) => { if (s === 'ready') resolve(); }); c.start(); });
+    for (const host of ['127.0.0.1', 'localhost', '127.1', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1',
+      '10.0.0.1', '169.254.169.254', '0.0.0.0', 'fd00::1']) {
+      await assert.rejects(c.openStream(host, httpPort), (e) => e.tunnelCode === proto.ERR.NOT_ALLOWED, host);
+    }
+    for (const ip of ['93.184.216.34', '2606:4700::1111']) assert.ok(srv._isAllowed(ip), ip + ' must stay reachable');
+    let hits = 0;
+    const dgram = require('node:dgram');
+    const sink = dgram.createSocket('udp4');
+    await new Promise((res) => sink.bind(0, '127.0.0.1', res));
+    sink.on('message', () => { hits++; });
+    const u = c.openUdp();
+    u.send('127.0.0.1', sink.address().port, Buffer.from('x'));
+    u.send('localhost', sink.address().port, Buffer.from('x'));
+    await sleep(300);
+    assert.equal(hits, 0, 'UDP reached localhost');
+    sink.close();
+    c.stop();
+    w.close();
+    await closeServer(hs);
+    assert.throws(() => new TunnelClient({ url: wsUrl, psk: 'short' }), /too short/);
+    console.log('PASS 6c: private destinations blocked, weak PSK refused');
   }
 
   // 7) pool: 2 WS sessions, 8 parallel streams, integrity on each

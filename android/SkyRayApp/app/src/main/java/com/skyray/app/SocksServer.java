@@ -308,6 +308,8 @@ class SocksServer {
                 DatagramPacket p = new DatagramPacket(buf, buf.length);
                 relay.receive(p);
                 if (p.getSocketAddress() instanceof InetSocketAddress) {
+                    // only the first local sender owns the association
+                    if (appAddr[0] != null && !appAddr[0].equals(p.getSocketAddress())) continue;
                     appAddr[0] = (InetSocketAddress) p.getSocketAddress();
                 }
                 byte[] msg = Arrays.copyOf(p.getData(), p.getLength());

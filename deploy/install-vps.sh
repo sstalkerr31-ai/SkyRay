@@ -50,11 +50,14 @@ echo "[4/6] PSK + ${ENV_FILE}"
 FRESH_PSK=0
 if [[ ! -f "${ENV_FILE}" ]]; then
   PSK="hex:$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  {
+  (
+    umask 077   # the key file must never be world-readable, not even briefly
+    {
     echo "SKYRAY_PSK=${PSK}"
     echo "HOST=127.0.0.1"
     echo "PORT=9000"
   } > "${ENV_FILE}"
+  )
   chmod 600 "${ENV_FILE}"
   FRESH_PSK=1
 fi

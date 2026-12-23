@@ -2,7 +2,7 @@
 
 /**
  * Local SOCKS5 front-end. Turns SOCKS5 CONNECT requests into tunnel streams.
- * Only TCP CONNECT is supported (UDP ASSOCIATE returns command-not-supported).
+ * TCP CONNECT and UDP ASSOCIATE are supported.
  */
 
 const net = require('node:net');
@@ -276,6 +276,7 @@ class Socks5Server {
 
     relay.on('message', (msg, rinfo) => {
       if (closed) return;
+      if (appAddr && (appAddr.port !== rinfo.port || appAddr.address !== rinfo.address)) return;
       appAddr = rinfo;
       const d = parseUdpRequest(msg);
       if (!d) return;
